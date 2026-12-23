@@ -1,228 +1,95 @@
-// Column showing the matches of a search term across the currently checked files.
-// Selecting a matching key navigates every file column to that key.
-
-using System;
-using System.Collections.Generic;
-using System.Collections.ObjectModel;
-using System.Linq;
-using CommunityToolkit.Mvvm.ComponentModel;
 using RegCompare.Models;
 using RegCompare.Services;
 
 namespace RegCompare.ViewModels;
 
 /// <summary>
-/// Search-result column. Built once with the term and the snapshot of currently checked files;
-/// it does not refresh on filter or theme changes.
+/// The results of a search, as they were when it was made: nothing updates them. A result selected here is
+/// selected in the file columns, and the grid shows its values that match (all of them when only its path
+/// does).
 /// </summary>
-public sealed partial class SearchColumnViewModel : ColumnViewModelBase
+public sealed class SearchColumnViewModel : TreeColumnViewModel<SearchResultNodeViewModel>
 {
+    /// <summary>A file searched, the name it is shown by, and what was found in it.</summary>
+    public sealed record FileResults(RegFile File, string Name, IReadOnlyList<RegSearch.Match> Matches);
 
-    /// <summary>The term entered by the user (case-insensitive substring matching).</summary>
-    public string Term { get; }
+    private readonly string _term;
 
-    /// <summary>The files with results, by index: a file removed meanwhile is not kept in memory for
-    /// nothing by an old search.</summary>
-    private readonly Dictionary<int, RegFile> _files = [];
-
-    /// <summary>Roots of the results tree: one group per file.</summary>
-    public ObservableCollection<SearchResultNodeViewModel> SearchRoots { get; } = [];
-
-    /// <summary>The visible rows of the results tree, shown by a virtualized list.</summary>
-    public TreeRows<SearchResultNodeViewModel> Rows { get; } = new(static node => node.DisplayText);
-
-    [ObservableProperty]
-    private SearchResultNodeViewModel? _selectedSearchNode;
-
-    public SearchColumnViewModel(MainWindowViewModel main, string term, IReadOnlyList<RegFile> files, IReadOnlyList<int> fileIndices)
-        : base(main)
+    public SearchColumnViewModel(MainWindowViewModel main, string term, IReadOnlyList<FileResults> results) : base(main)
     {
-        Term = term;
+        _term = term;
         Title = $"Search: {term}";
-        InfoText = "";
-        BuildResults(files, fileIndices);
+
+        // Only the files with results are kept: one removed from the list meanwhile does not stay in memory.
+        var roots = new List<SearchResultNodeViewModel>();
+        foreach (var (file, name, matches) in results)
+        {
+            if (matches.Count == 0) continue;
+            var root = new SearchResultNodeViewModel(name) { File = file, IsExpanded = true };
+            foreach (var match in matches) root.Add(new SearchResultNodeViewModel(match.KeyPath) { File = file, KeyPath = match.KeyPath, Values = match.Values });
+            roots.Add(root);
+        }
+
+        Stops = [.. roots.SelectMany(static root => root.Children)];
+        InfoText = Stops.Count == 0 ? "No match" : $"{Count(Stops.Count, "key")} in {Count(roots.Count, "file")}";
+        Rows.SetRoots(roots.Count > 0 ? roots : [new SearchResultNodeViewModel("(no results)")]);
+        UpdateStatusText(null, null);
+
+        static string Count(int count, string what) => count == 1 ? $"1 {what}" : $"{count} {what}s";
     }
 
-    private void BuildResults(IReadOnlyList<RegFile> files, IReadOnlyList<int> fileIndices)
+    public override bool IsSearch => true;
+
+    public override string? KeyPath => SelectedNode?.KeyPath;
+
+    protected override void OnNodePicked(SearchResultNodeViewModel? node)
     {
-        SearchResultNodeViewModel? firstChild = null;
-        var keys = 0;
-        // Files of the same name: their folder tells them apart, as in the reference list.
-        var groupNames = FileNames.Distinct(files.Select(static f => f.Path).ToList());
-
-        foreach (var idx in fileIndices)
-        {
-            if (idx < 0 || idx >= files.Count) continue;
-            var file = files[idx];
-
-            var perKey = new Dictionary<string, (bool keyMatched, HashSet<string> values)>(StringComparer.OrdinalIgnoreCase);
-
-            foreach (var (keyPath, values) in file.Data)
-            {
-                var keyMatched = keyPath.Contains(Term, StringComparison.OrdinalIgnoreCase);
-                if (keyMatched)
-                {
-                    if (!perKey.TryGetValue(keyPath, out var entry))
-                    {
-                        perKey[keyPath] = (true, []);
-                    }
-                    else
-                    {
-                        perKey[keyPath] = (true, entry.values);
-                    }
-                }
-
-                foreach (var (valueName, raw) in values)
-                {
-                    // The name and the data as the grids show them ("(Default)", decoded hex).
-                    var valueMatched = ValueRowViewModel.DisplayNameOf(valueName).Contains(Term, StringComparison.OrdinalIgnoreCase);
-                    if (!valueMatched)
-                    {
-                        var disp = RegTypeFormatter.GetDisplayValue(raw, file.IsRegedit4, file.LfLines);
-                        valueMatched = disp.Contains(Term, StringComparison.OrdinalIgnoreCase);
-                    }
-                    if (valueMatched)
-                    {
-                        if (!perKey.TryGetValue(keyPath, out var entry))
-                        {
-                            entry = (false, []);
-                            perKey[keyPath] = entry;
-                        }
-                        entry.values.Add(valueName);
-                        perKey[keyPath] = entry;
-                    }
-                }
-            }
-
-            if (perKey.Count == 0) continue;
-            _files[idx] = file;
-            keys += perKey.Count;
-
-            var fileRoot = new SearchResultNodeViewModel(groupNames[idx], isFileRoot: true) { FileIndex = idx, ToolTip = file.Path };
-            foreach (var (keyPath, entry) in perKey.OrderBy(static kvp => kvp.Key, KeyPathComparer.Instance))
-            {
-                var keyNode = new SearchResultNodeViewModel(keyPath, isFileRoot: false)
-                {
-                    FileIndex = idx,
-                    KeyPath = keyPath,
-                    KeyMatched = entry.keyMatched,
-                    MatchedValueNames = [.. entry.values.OrderBy(static n => n, StringComparer.OrdinalIgnoreCase)],
-                };
-                fileRoot.Children.Add(keyNode);
-                firstChild ??= keyNode;
-            }
-            SearchRoots.Add(fileRoot);
-        }
-
-        if (SearchRoots.Count == 0)
-        {
-            SearchRoots.Add(new SearchResultNodeViewModel("(no results)", isFileRoot: false));
-        }
-        InfoText = keys == 0 ? "No match"
-            : $"{keys} key{(keys == 1 ? "" : "s")} in {SearchRoots.Count} file{(SearchRoots.Count == 1 ? "" : "s")}";
-        Rows.SetRoots(SearchRoots);
-
-        if (firstChild is not null)
-        {
-            SuppressSelectionPropagation = true;
-            try { SelectedSearchNode = firstChild; }
-            finally { SuppressSelectionPropagation = false; }
-            ApplySearchSelection(firstChild);
-        }
+        ShowValues(RowsOf(node), node?.KeyPath is null ? "" : "No value in this key");
+        UpdateStatusText(node?.File, node?.KeyPath);
+        // The row of a file is no key: the other columns keep theirs.
+        if (node?.KeyPath is not { } path) return;
+        Main.OnColumnKeySelected(this, path);
+        // They show the value found too, the first one of several.
+        SelectedValueRows = [.. ValueRows.Where(IsStop).Take(1)];
     }
 
-    partial void OnSelectedSearchNodeChanged(SearchResultNodeViewModel? value)
+    // ---- F3 -------------------------------------------------------------------------------------------
+
+    protected override (int Before, int After) StopsAround()
     {
-        if (SuppressSelectionPropagation) return;
-        ApplySearchSelection(value);
+        if (SelectedNode is not { } node) return (Stops.Count - 1, 0);
+        // From the row of a file, the results in it are the next ones.
+        var place = Stops.IndexOf(node.IsFile ? node.Children[0] : node);
+        return (place - 1, node.IsFile ? place : place + 1);
     }
 
-    /// <summary>True when this column shows the values of the key selected in every column.</summary>
-    private bool ShowsSelectedKey =>
-        SelectedSearchNode is { IsFileRoot: false } node
-        && string.Equals(node.KeyPath, Main.SelectedKeyPath, StringComparison.OrdinalIgnoreCase);
+    // The grid shows the values found, or all of them when only the path of the key was.
+    protected override bool IsStop(ValueRowViewModel row) => SelectedNode is { Values.Count: > 0 };
 
-    /// <summary>
-    /// The value selected elsewhere belongs to the key selected elsewhere: this grid follows it only
-    /// while it shows that key, and selects nothing otherwise.
-    /// </summary>
-    public override void ApplyExternalValueSelection()
+    protected override (string Name, string Where) StopWords => ("Result", $"for {_term}");
+
+    private static IEnumerable<ValueRowViewModel> RowsOf(SearchResultNodeViewModel? node)
     {
-        if (ShowsSelectedKey)
-        {
-            base.ApplyExternalValueSelection();
-            return;
-        }
-        SuppressSelectionPropagation = true;
-        try { SelectedValueRow = null; }
-        finally { SuppressSelectionPropagation = false; }
+        if (node is not { File: { } file, KeyPath: { } path }) return [];
+        var values = file.Data[path];
+        IEnumerable<string> names = node.Values.Count > 0 ? node.Values : values.Keys.Order(StringComparer.OrdinalIgnoreCase);
+        return names.Select(name => new ValueRowViewModel(name, values[name], file));
     }
 
-    /// <summary>
-    /// A value picked here belongs to this column's key: when another key is selected elsewhere, the
-    /// columns go to this one first, then select the value.
-    /// </summary>
-    protected override void OnUserSelectedValue(ValueRowViewModel? value)
+    /// <summary>Whether the grid shows the values of the key selected in every column.</summary>
+    private bool ShowsSelectedKey => KeyPath is { } path && path.Equals(Main.SelectedKeyPath, StringComparison.OrdinalIgnoreCase);
+
+    /// <summary>The values selected elsewhere belong to the key selected elsewhere: followed only when it is the one shown here.</summary>
+    public override void FollowValues()
     {
-        if (value is not null && !ShowsSelectedKey && SelectedSearchNode is { IsFileRoot: false } node)
-            Main.OnColumnKeySelected(this, node.KeyPath);
-        base.OnUserSelectedValue(value);
+        if (ShowsSelectedKey) base.FollowValues();
+        else Quietly(() => SelectedValueRows = []);
     }
 
-    private void ApplySearchSelection(SearchResultNodeViewModel? node)
+    /// <summary>A value picked here belongs to the key shown here: the other columns go to that key first.</summary>
+    protected override void OnValuesPicked(IReadOnlyList<ValueRowViewModel> rows)
     {
-        if (node is null || node.IsFileRoot || string.IsNullOrEmpty(node.KeyPath))
-        {
-            // Emptying the grid clears its selected value: the other columns keep theirs.
-            SuppressSelectionPropagation = true;
-            try { ValueRows.Clear(); }
-            finally { SuppressSelectionPropagation = false; }
-            UpdateDataColumnWidth();
-            UpdateStatusFromNode(node);
-            return;
-        }
-
-        if (!_files.TryGetValue(node.FileIndex, out var file)) return;
-        var nameSet = node.MatchedValueNames.Count > 0
-            ? new HashSet<string>(node.MatchedValueNames, StringComparer.OrdinalIgnoreCase)
-            : null;
-
-        ValueRows.Clear();
-        if (file.Data.TryGetValue(node.KeyPath, out var values))
-        {
-            foreach (var (valueName, raw) in values.OrderBy(static kvp => kvp.Key, StringComparer.OrdinalIgnoreCase))
-            {
-                if (nameSet is not null && !nameSet.Contains(valueName)) continue;
-                ValueRows.Add(new ValueRowViewModel
-                {
-                    Name = valueName,
-                    Type = RegTypeFormatter.GetTypeName(RegTypeFormatter.InferType(raw)),
-                    DisplayValue = RegTypeFormatter.GetDisplayValue(raw, file.IsRegedit4, file.LfLines),
-                    Status = DiffStatus.Identical,
-                    IsChange = false,
-                });
-            }
-        }
-
-        UpdateDataColumnWidth();
-        UpdateStatusFromNode(node);
-
-        if (!SuppressSelectionPropagation) Main.OnColumnKeySelected(this, node.KeyPath);
-    }
-
-    private void UpdateStatusFromNode(SearchResultNodeViewModel? node)
-    {
-        if (node is null || !_files.TryGetValue(node.FileIndex, out var file))
-        {
-            UpdateStatusText(0, 0, 0);
-            return;
-        }
-        var data = file.Data;
-        var totalKeys = data.Count;
-        var totalValues = 0;
-        foreach (var perKey in data.Values) totalValues += perKey.Count;
-        var inSelected = node.IsFileRoot ? 0 :
-            (data.TryGetValue(node.KeyPath, out var vals) ? vals.Count : 0);
-        UpdateStatusText(totalKeys, totalValues, inSelected);
+        if (rows.Count > 0 && !ShowsSelectedKey) Main.OnColumnKeySelected(this, KeyPath);
+        base.OnValuesPicked(rows);
     }
 }

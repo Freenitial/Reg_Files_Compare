@@ -1,17 +1,10 @@
-// Resolves dropped paths (files / folders / extensionless files) into a flat list of .reg files to load.
-
-using System;
-using System.Collections.Generic;
-using System.IO;
-
 namespace RegCompare.Services;
 
 /// <summary>
-/// Stateless resolver that expands a list of dropped filesystem paths into a flat list of .reg files.
-/// Folders are scanned recursively for <c>*.reg</c> files; a file without extension given directly
-/// is included only when its first line is a .reg header.
+/// Finds the .reg files behind the paths given to the application (dropped, or on the command line): those
+/// of a folder and its subfolders, and a file without extension when it starts with a .reg header.
 /// </summary>
-public sealed class DragDropService
+public static class DragDropService
 {
     /// <summary>Folders deeper than this below a dropped folder are not searched.</summary>
     private const int MaxDepth = 32;
@@ -32,7 +25,7 @@ public sealed class DragDropService
     /// be read (a folder whose listing fails, a file that cannot be opened) is added to
     /// <paramref name="unreadable"/> with the reason, and the others are still resolved.
     /// </summary>
-    public List<string> ResolveDroppedPaths(IEnumerable<string> droppedPaths, ICollection<string>? unreadable = null)
+    public static List<string> ResolveDroppedPaths(IEnumerable<string> droppedPaths, ICollection<string>? unreadable = null)
     {
         var result = new List<string>();
         var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);

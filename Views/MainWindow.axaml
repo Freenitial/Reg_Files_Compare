@@ -1,14 +1,10 @@
 <Window xmlns="https://github.com/avaloniaui"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
-        xmlns:d="http://schemas.microsoft.com/expression/blend/2008"
-        xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
-        xmlns:vm="clr-namespace:RegCompare.ViewModels"
-        xmlns:views="clr-namespace:RegCompare.Views"
-        mc:Ignorable="d"
+        xmlns:vm="using:RegCompare.ViewModels"
+        xmlns:views="using:RegCompare.Views"
         x:Class="RegCompare.Views.MainWindow"
         x:DataType="vm:MainWindowViewModel"
         Title="REG Files Compare"
-        Icon="/Assets/logo.ico"
         Width="1110" Height="700"
         MinWidth="900" MinHeight="540"
         Background="{DynamicResource RegRootBackground}"
@@ -20,70 +16,65 @@
     <!-- FontFeatures: Inter's contextual alternates draw the "x" of "0x0000000a" between digits as a
          multiplication sign; registry data must read exactly as written. -->
 
-    <Grid RowDefinitions="62,30,24,*,22">
+    <Grid RowDefinitions="64,30,24,*,22">
 
-        <!-- 1. Loaded files list -->
-        <Border Grid.Row="0"
-                Background="{DynamicResource RegPanelBackground}"
+        <!-- The loaded files, over the progress of the comparison. Three rows of 20 px fit, at any scale: the
+             borders take up to 1.5 px each. -->
+        <Border Background="{DynamicResource RegPanelBackground}"
                 BorderBrush="{DynamicResource RegBorder}"
                 BorderThickness="1">
-            <Grid>
-                <!-- Progress fill that grows left-to-right while a Compare is running -->
+            <Panel>
                 <ProgressBar Classes="background-fill"
+                             Maximum="1"
                              Value="{Binding ComparisonProgress}"
-                             Minimum="0" Maximum="1"
-                             IsVisible="{Binding IsComparing}"
-                             ShowProgressText="False" />
-                <ScrollViewer HorizontalScrollBarVisibility="Disabled" VerticalScrollBarVisibility="Auto">
+                             IsVisible="{Binding IsComparing}" />
+                <ScrollViewer>
                     <ItemsControl ItemsSource="{Binding LoadedFiles}">
-                    <ItemsControl.ItemTemplate>
-                        <DataTemplate DataType="vm:LoadedFileViewModel">
-                            <StackPanel Orientation="Horizontal" Spacing="2">
-                                <CheckBox IsChecked="{Binding IsChecked}"
-                                          VerticalAlignment="Center"
-                                          MinHeight="18" />
-                                <Button Classes="close"
-                                        Content="X"
-                                        Width="16" Height="16"
-                                        FontSize="10"
-                                        Padding="0"
-                                        VerticalAlignment="Center"
-                                        ToolTip.Tip="Remove this file"
-                                        Command="{Binding RemoveCommand}" />
-                                <TextBlock Text="{Binding DisplayName}"
-                                           ToolTip.Tip="{Binding File.Path}"
-                                           VerticalAlignment="Center"
-                                           Margin="2,0,0,0" />
-                            </StackPanel>
-                        </DataTemplate>
-                    </ItemsControl.ItemTemplate>
-                </ItemsControl>
+                        <ItemsControl.ItemTemplate>
+                            <DataTemplate x:DataType="vm:LoadedFileViewModel">
+                                <StackPanel Orientation="Horizontal" Spacing="4" Margin="5,0">
+                                    <CheckBox AutomationProperties.Name="{Binding ShortName}"
+                                              IsChecked="{Binding IsChecked}" />
+                                    <Button Classes="close"
+                                            Content="X"
+                                            Width="16" Height="16"
+                                            FontSize="10"
+                                            AutomationProperties.Name="{Binding ShortName, StringFormat='Remove {0}'}"
+                                            ToolTip.Tip="Remove this file"
+                                            Command="{Binding RemoveCommand}" />
+                                    <TextBlock Text="{Binding DisplayName}"
+                                               ToolTip.Tip="{Binding File.Path}"
+                                               VerticalAlignment="Center" />
+                                </StackPanel>
+                            </DataTemplate>
+                        </ItemsControl.ItemTemplate>
+                    </ItemsControl>
                 </ScrollViewer>
-            </Grid>
+            </Panel>
         </Border>
 
-        <!-- 2. Toolbar -->
+        <!-- The toolbar -->
         <Border Grid.Row="1" Background="{DynamicResource RegSecondaryPanel}">
-            <DockPanel Margin="5,4" LastChildFill="True">
+            <DockPanel Margin="5,4">
                 <Button DockPanel.Dock="Left"
                         Content="Browse .reg Files"
-                        Click="OnBrowseClick"
                         FontWeight="Bold"
-                        Width="120" />
+                        Width="120"
+                        Click="OnBrowseClick" />
                 <TextBlock DockPanel.Dock="Left"
                            Text="Reference:"
                            VerticalAlignment="Center"
                            Margin="15,0,4,0" />
 
-                <!-- Right-side controls (added first = rightmost) -->
+                <!-- From the right end -->
                 <Button DockPanel.Dock="Right"
                         Content="Compare"
-                        Command="{Binding CompareCommand}"
                         FontWeight="Bold"
-                        Width="100" />
+                        Width="100"
+                        Command="{Binding CompareCommand}" />
                 <CheckBox DockPanel.Dock="Right"
                           Content="Dark Theme"
-                          IsChecked="{Binding Theme.IsDark}"
+                          IsChecked="{Binding IsDark}"
                           Margin="0,0,14,0" />
                 <CheckBox DockPanel.Dock="Right"
                           Content="Show only changes"
@@ -93,14 +84,16 @@
                           Content="Hide empty added nodes"
                           IsChecked="{Binding HideEmptyAddedNodes}"
                           Margin="0,0,10,0" />
-                <!-- Last: it takes the room the other controls leave (the toolbar fits at the minimum width). -->
+
+                <!-- Last: it takes the room the others leave (they fit at the minimum width). -->
                 <ComboBox MinWidth="120"
+                          AutomationProperties.Name="Reference"
                           ItemsSource="{Binding LoadedFiles}"
                           SelectedItem="{Binding ReferenceFile}"
                           ToolTip.Tip="{Binding ReferenceFile.File.Path, FallbackValue={x:Null}}"
                           Margin="0,0,15,0">
                     <ComboBox.ItemTemplate>
-                        <DataTemplate DataType="vm:LoadedFileViewModel">
+                        <DataTemplate x:DataType="vm:LoadedFileViewModel">
                             <TextBlock Text="{Binding ShortName}"
                                        ToolTip.Tip="{Binding File.Path}"
                                        TextTrimming="CharacterEllipsis" />
@@ -110,72 +103,56 @@
             </DockPanel>
         </Border>
 
-        <!-- 3. Search box, Expand / Collapse All and Help (the toolbar has no room left for them at the minimum width) -->
+        <!-- The search box, and what the toolbar has no room left for at the minimum width -->
         <Border Grid.Row="2" Background="{DynamicResource RegSecondaryPanel}">
-            <Grid Margin="5,1" ColumnDefinitions="Auto,10,*,4,Auto,4,Auto,4,Auto">
-                <TextBlock Grid.Column="0"
-                           Text="Search (press Enter):"
-                           VerticalAlignment="Center" />
-                <TextBox Grid.Column="2"
+            <Grid Margin="5,1" ColumnDefinitions="Auto,*,Auto,Auto,Auto" ColumnSpacing="4">
+                <TextBlock Text="Search (press Enter):" VerticalAlignment="Center" />
+                <TextBox x:Name="SearchBox"
+                         Grid.Column="1"
+                         Margin="6,0,0,0"
+                         AutomationProperties.Name="Search"
+                         ToolTip.Tip="Ctrl+F"
                          Text="{Binding SearchTerm}"
                          KeyDown="OnSearchKeyDown" />
+                <Button Grid.Column="2" Content="Expand All" Width="90" Command="{Binding ExpandAllCommand}" />
+                <Button Grid.Column="3" Content="Collapse All" Width="90" Command="{Binding CollapseAllCommand}" />
                 <Button Grid.Column="4"
-                        Content="Expand All"
-                        Command="{Binding ExpandAllCommand}"
-                        Width="90" />
-                <Button Grid.Column="6"
-                        Content="Collapse All"
-                        Command="{Binding CollapseAllCommand}"
-                        Width="90" />
-                <Button Grid.Column="8"
                         Content="Help"
                         Width="100"
-                        Padding="0"
-                        HorizontalContentAlignment="Center"
-                        VerticalContentAlignment="Center"
                         ToolTip.Tip="Documentation, English and French (F1)"
                         Click="OnHelpClick" />
             </Grid>
         </Border>
 
-        <!-- 4. Columns area + drop overlay -->
-        <Grid Grid.Row="3" Background="{DynamicResource RegRootBackground}">
-            <ScrollViewer x:Name="ColumnsScroller"
-                          HorizontalScrollBarVisibility="Auto"
-                          VerticalScrollBarVisibility="Disabled">
-                <ItemsControl ItemsSource="{Binding Columns}">
-                    <ItemsControl.ItemsPanel>
-                        <ItemsPanelTemplate>
-                            <StackPanel Orientation="Horizontal" />
-                        </ItemsPanelTemplate>
-                    </ItemsControl.ItemsPanel>
-                    <ItemsControl.DataTemplates>
-                        <DataTemplate DataType="vm:FileColumnViewModel">
-                            <views:FileColumnView />
-                        </DataTemplate>
-                        <DataTemplate DataType="vm:SearchColumnViewModel">
-                            <views:SearchColumnView />
-                        </DataTemplate>
-                    </ItemsControl.DataTemplates>
-                </ItemsControl>
-            </ScrollViewer>
+        <!-- The columns, and an invitation while there is no file -->
+        <ScrollViewer x:Name="ColumnsScroller"
+                      Grid.Row="3"
+                      HorizontalScrollBarVisibility="Auto"
+                      VerticalScrollBarVisibility="Disabled">
+            <ItemsControl ItemsSource="{Binding Columns}">
+                <ItemsControl.ItemsPanel>
+                    <ItemsPanelTemplate>
+                        <StackPanel Orientation="Horizontal" />
+                    </ItemsPanelTemplate>
+                </ItemsControl.ItemsPanel>
+                <ItemsControl.ItemTemplate>
+                    <DataTemplate x:DataType="vm:ColumnViewModelBase">
+                        <views:ColumnView />
+                    </DataTemplate>
+                </ItemsControl.ItemTemplate>
+            </ItemsControl>
+        </ScrollViewer>
+        <TextBlock Grid.Row="3"
+                   Text="Drop .reg files here"
+                   IsHitTestVisible="False"
+                   IsVisible="{Binding !LoadedFiles.Count}"
+                   FontSize="24"
+                   FontWeight="Bold"
+                   Opacity="0.45"
+                   HorizontalAlignment="Center"
+                   VerticalAlignment="Center" />
 
-            <Border IsHitTestVisible="False"
-                    IsVisible="{Binding IsDropHintVisible}"
-                    HorizontalAlignment="Stretch"
-                    VerticalAlignment="Stretch"
-                    Background="Transparent">
-                <TextBlock Text="Drop .reg files here"
-                           FontSize="24"
-                           FontWeight="Bold"
-                           Opacity="0.45"
-                           Foreground="{DynamicResource RegForeground}"
-                           HorizontalAlignment="Center"
-                           VerticalAlignment="Center" />
-            </Border>
-        </Grid>
-
-        <!-- 5. Status bar -->
+        <!-- The status bar -->
         <Border Grid.Row="4"
                 Background="{DynamicResource RegSecondaryPanel}"
                 BorderBrush="{DynamicResource RegBorder}"
@@ -186,7 +163,5 @@
                        TextTrimming="CharacterEllipsis"
                        VerticalAlignment="Center" />
         </Border>
-
     </Grid>
-
 </Window>

@@ -1,0 +1,201 @@
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:vm="using:RegCompare.ViewModels"
+             xmlns:views="using:RegCompare.Views"
+             x:Class="RegCompare.Views.ColumnView"
+             x:Name="Self"
+             x:DataType="vm:ColumnViewModelBase"
+             Classes.search="{Binding IsSearch}"
+             Width="{Binding ColumnWidth}"
+             MinWidth="200">
+
+    <!-- A column: its header, its tree with counters below, and the values of the selected key. -->
+
+    <!-- The tree of the column: the keys of a file, or the results of a search. -->
+    <UserControl.DataTemplates>
+        <DataTemplate DataType="vm:FileColumnViewModel">
+            <views:KeyTree />
+        </DataTemplate>
+        <DataTemplate DataType="vm:SearchColumnViewModel">
+            <views:ResultsTree />
+        </DataTemplate>
+    </UserControl.DataTemplates>
+
+    <UserControl.Styles>
+        <Style Selector="Border.header">
+            <Setter Property="Background" Value="{DynamicResource RegColumnHeader}" />
+        </Style>
+        <Style Selector="views|ColumnView.search Border.header">
+            <Setter Property="Background" Value="{DynamicResource RegSearchHeader}" />
+        </Style>
+        <Style Selector="Grid#ValuesHeader TextBlock">
+            <Setter Property="Padding" Value="5,2" />
+            <Setter Property="VerticalAlignment" Value="Center" />
+            <Setter Property="TextTrimming" Value="CharacterEllipsis" />
+        </Style>
+        <!-- Why a grid is empty: where its first row would be, in red for a key that the file lacks. -->
+        <Style Selector="TextBlock.why">
+            <Setter Property="Foreground" Value="{DynamicResource RegMutedForeground}" />
+            <Setter Property="HorizontalAlignment" Value="Center" />
+            <Setter Property="VerticalAlignment" Value="Top" />
+            <Setter Property="Margin" Value="8,14" />
+            <Setter Property="TextAlignment" Value="Center" />
+            <Setter Property="TextWrapping" Value="Wrap" />
+        </Style>
+        <Style Selector="TextBlock.why.missing">
+            <Setter Property="Foreground" Value="{DynamicResource RegDiffMissing}" />
+        </Style>
+        <Style Selector="Grid.values > TextBlock">
+            <Setter Property="Padding" Value="5,0" />
+            <Setter Property="VerticalAlignment" Value="Center" />
+            <Setter Property="TextTrimming" Value="CharacterEllipsis" />
+        </Style>
+    </UserControl.Styles>
+
+    <Grid ColumnDefinitions="*,4">
+        <Border BorderBrush="{DynamicResource RegBorder}"
+                BorderThickness="1,0,0,0">
+            <Grid>
+                <Grid.RowDefinitions>
+                    <RowDefinition Height="20" />
+                    <RowDefinition Height="20" />
+                    <RowDefinition Height="*" MinHeight="100" />
+                    <RowDefinition Height="4" />
+                    <RowDefinition Height="*" MinHeight="60" />
+                </Grid.RowDefinitions>
+
+                <!-- Header: the title and X, then a line of information -->
+                <Border Grid.Row="0" Classes="header">
+                    <Grid ColumnDefinitions="*,22">
+                        <TextBlock Text="{Binding Title}"
+                                   ToolTip.Tip="{Binding TitleToolTip}"
+                                   FontWeight="Bold"
+                                   VerticalAlignment="Center"
+                                   Padding="6,0,0,0"
+                                   TextTrimming="CharacterEllipsis" />
+                        <Button Grid.Column="1"
+                                Classes="close"
+                                Content="X"
+                                AutomationProperties.Name="{Binding Title, StringFormat='Remove {0}'}"
+                                Command="{Binding RemoveColumnCommand}" />
+                    </Grid>
+                </Border>
+                <Border Grid.Row="1"
+                        Classes="header"
+                        BorderBrush="{DynamicResource RegBorder}"
+                        BorderThickness="0,0,0,1">
+                    <TextBlock Text="{Binding InfoText}"
+                               FontSize="11"
+                               HorizontalAlignment="Center"
+                               VerticalAlignment="Center" />
+                </Border>
+
+                <!-- Tree and counters -->
+                <Grid Grid.Row="2" RowDefinitions="*,20">
+                    <ContentControl Content="{Binding}" />
+                    <Border Grid.Row="1"
+                            Background="{DynamicResource RegColumnHeader}"
+                            BorderBrush="{DynamicResource RegBorder}"
+                            BorderThickness="0,1,0,0">
+                        <TextBlock Text="{Binding StatusText}"
+                                   ToolTip.Tip="{Binding StatusText}"
+                                   FontSize="11"
+                                   VerticalAlignment="Center"
+                                   Padding="6,0"
+                                   TextTrimming="CharacterEllipsis" />
+                    </Border>
+                </Grid>
+
+                <GridSplitter Grid.Row="3" ResizeDirection="Rows" AutomationProperties.Name="Height of the keys" />
+
+                <!-- Values: every column shares the widths of Name and Type, through the main view-model -->
+                <Border Grid.Row="4"
+                        Background="{DynamicResource RegRootBackground}">
+                    <Grid RowDefinitions="22,*">
+                        <!-- Above the rows' scroll viewer: moved sideways with them (HeaderFollowsRows). -->
+                        <Border Background="{DynamicResource RegSecondaryPanel}"
+                                BorderBrush="{DynamicResource RegBorder}"
+                                BorderThickness="0,0,0,1"
+                                ClipToBounds="True">
+                            <Grid x:Name="ValuesHeader">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="{Binding Main.ValuesNameColumnWidth}" />
+                                    <ColumnDefinition Width="4" />
+                                    <ColumnDefinition Width="{Binding Main.ValuesTypeColumnWidth}" />
+                                    <ColumnDefinition Width="4" />
+                                    <ColumnDefinition Width="*" />
+                                </Grid.ColumnDefinitions>
+                                <TextBlock Text="Name" />
+                                <Thumb Grid.Column="1"
+                                       Classes="column-resize"
+                                       DragDelta="OnNameGripDragged"
+                                       DoubleTapped="OnNameGripDoubleTapped"
+                                       ToolTip.Tip="Drag to resize Name column. Double-click to auto-fit." />
+                                <TextBlock Grid.Column="2" Text="Type" />
+                                <Thumb Grid.Column="3"
+                                       Classes="column-resize"
+                                       DragDelta="OnTypeGripDragged"
+                                       DoubleTapped="OnTypeGripDoubleTapped"
+                                       ToolTip.Tip="Drag to resize Type column. Double-click to auto-fit." />
+                                <TextBlock Grid.Column="4" Text="Data" />
+                            </Grid>
+                        </Border>
+
+                        <!-- Only the rows on screen are created: a key may hold thousands of values. Every row's
+                             Data column is as wide as the widest datum (DataColumnWidth). -->
+                        <ListBox Grid.Row="1"
+                                 x:Name="ValuesGrid"
+                                 AutomationProperties.Name="Values"
+                                 ItemsSource="{Binding ValueRows}"
+                                 SelectionMode="Multiple"
+                                 SelectionChanged="OnValuesSelectionChanged"
+                                 Background="Transparent"
+                                 ScrollViewer.HorizontalScrollBarVisibility="Auto">
+                            <ListBox.ContextMenu>
+                                <ContextMenu IsEnabled="{Binding #ValuesGrid.SelectedItem, Converter={x:Static ObjectConverters.IsNotNull}}">
+                                    <MenuItem Header="Copy Row(s)" InputGesture="Ctrl+C" Click="OnCopyRowsClick" />
+                                    <MenuItem Header="Copy Name" Click="OnCopyNamesClick" />
+                                    <MenuItem Header="Copy Data" Click="OnCopyDataClick" />
+                                    <Separator />
+                                    <MenuItem Header="Export..." Click="OnExportClick" IsVisible="{Binding !IsSearch}" />
+                                    <MenuItem Header="Show in Registry Editor" Command="{Binding ShowInRegistryEditorCommand}" />
+                                </ContextMenu>
+                            </ListBox.ContextMenu>
+                            <ListBox.ItemTemplate>
+                                <DataTemplate x:DataType="vm:ValueRowViewModel">
+                                    <Grid Classes="diff values"
+                                          Classes.added="{Binding IsAdded}"
+                                          Classes.missing="{Binding IsMissing}"
+                                          Classes.different="{Binding IsDifferent}"
+                                          Classes.changed="{Binding IsChange}">
+                                        <Grid.ColumnDefinitions>
+                                            <ColumnDefinition Width="{Binding #Self.((vm:ColumnViewModelBase)DataContext).Main.ValuesNameColumnWidth}" />
+                                            <ColumnDefinition Width="4" />
+                                            <ColumnDefinition Width="{Binding #Self.((vm:ColumnViewModelBase)DataContext).Main.ValuesTypeColumnWidth}" />
+                                            <ColumnDefinition Width="4" />
+                                            <ColumnDefinition Width="{Binding #Self.((vm:ColumnViewModelBase)DataContext).DataColumnWidth}" />
+                                        </Grid.ColumnDefinitions>
+                                        <TextBlock Text="{Binding DisplayName}" ToolTip.Tip="{Binding DisplayName}" />
+                                        <TextBlock Grid.Column="2" Text="{Binding Type}" ToolTip.Tip="{Binding Type}" />
+                                        <TextBlock Grid.Column="4" Text="{Binding ShownValue}" TextTrimming="None" />
+                                    </Grid>
+                                </DataTemplate>
+                            </ListBox.ItemTemplate>
+                        </ListBox>
+                        <TextBlock Grid.Row="1"
+                                   Classes="why"
+                                   Classes.missing="{Binding IsKeyMissing}"
+                                   Text="{Binding EmptyText}"
+                                   IsVisible="{Binding EmptyText, Converter={x:Static StringConverters.IsNotNullOrEmpty}}"
+                                   IsHitTestVisible="False" />
+                    </Grid>
+                </Border>
+            </Grid>
+        </Border>
+
+        <Thumb Grid.Column="1"
+               Classes="column-resize"
+               DragDelta="OnEdgeDragged" />
+    </Grid>
+
+</UserControl>

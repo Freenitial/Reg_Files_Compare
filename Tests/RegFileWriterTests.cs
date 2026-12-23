@@ -1,7 +1,3 @@
-using System;
-using System.Collections.Generic;
-using System.IO;
-using System.Linq;
 using System.Text;
 using RegCompare.Models;
 using RegCompare.Services;
@@ -104,14 +100,17 @@ public class RegFileWriterTests
         // ANSI, without any byte-order mark (even when the system code page is UTF-8).
         var bytes = RegFileWriter.Encode(file, text);
         Assert.Equal((byte)'R', bytes[0]);
-        Assert.Equal(text, AnsiEncoding.Current.GetString(bytes));
+        Assert.Equal(text, AnsiText.Decode(bytes));
 
         // A version 5 export: UTF-16LE with its byte-order mark.
         Assert.Equal(new byte[] { 0xFF, 0xFE, (byte)'x', 0 }, RegFileWriter.Encode(MakeFile(Data()), "x"));
 
         // A character the ANSI code page cannot write is refused, not replaced by a look-alike.
-        if (AnsiEncoding.Current.CodePage != 65001)
-            Assert.Throws<EncoderFallbackException>(() => RegFileWriter.Encode(file, "\"Ω 日本 \U0001F600\""));
+        if (!AnsiText.TryEncode("\U0001F600", out _, out _)) // (a system whose code page is UTF-8 has them all)
+        {
+            var refused = Assert.Throws<EncoderFallbackException>(() => RegFileWriter.Encode(file, "\"é \U0001F600 ?\""));
+            Assert.EndsWith("cannot write '\U0001F600'", refused.Message, StringComparison.Ordinal);
+        }
     }
 
     [Fact]
@@ -122,6 +121,27 @@ public class RegFileWriterTests
         Assert.True(RegFileWriter.HasSubtree(file, "hkey_current_user\\a\\b"));
         Assert.False(RegFileWriter.HasSubtree(file, "HKEY_CURRENT_USER\\A\\B\\C"));
         Assert.False(RegFileWriter.HasSubtree(file, "HKEY_CURRENT_USER\\AB"));
+    }
+
+    // Half a surrogate pair alone is no character, but Registry Editor writes it as it is: so is it read, and
+    // exported.
+    [Fact]
+    public void AHalfSurrogatePair_IsReadAndExportedAsItIs()
+    {
+        var path = Path.Combine(Path.GetTempPath(), Path.GetRandomFileName() + ".reg");
+        const string text = "Windows Registry Editor Version 5.00\r\n\r\n[HKEY_CURRENT_USER\\K]\r\n\"a\"=\"x\uD800y\"\r\n\"b\"=\"x\uDC01y\"\r\n";
+        byte[] bytes = [0xFF, 0xFE, .. System.Runtime.InteropServices.MemoryMarshal.AsBytes(text.AsSpan())];
+        File.WriteAllBytes(path, bytes);
+        try
+        {
+            var file = RegFileParser.Parse(path);
+            Assert.Equal("\"x\uD800y\"", file.Data["HKEY_CURRENT_USER\\K"]["a"]);
+            Assert.False(RegData.Same(file.Data["HKEY_CURRENT_USER\\K"]["a"], false, file.Data["HKEY_CURRENT_USER\\K"]["b"], false));
+
+            File.WriteAllBytes(path, RegFileWriter.Encode(file, RegFileWriter.BuildFromSubtree(file, "HKEY_CURRENT_USER\\K")));
+            Assert.Equal(file.Data["HKEY_CURRENT_USER\\K"], RegFileParser.Parse(path).Data["HKEY_CURRENT_USER\\K"]);
+        }
+        finally { File.Delete(path); }
     }
 
     // Exported, then read again: the same keys and values (a string on several lines included).
@@ -136,10 +156,9 @@ public class RegFileWriterTests
             + "[HKEY_CURRENT_USER\\Test\\Sub]\r\n\"v\"=\"x\"\r\n", Encoding.Unicode);
         try
         {
-            var parser = new RegFileParser();
-            var file = parser.Parse(path);
+            var file = RegFileParser.Parse(path);
             File.WriteAllBytes(exported, RegFileWriter.Encode(file, RegFileWriter.BuildFromSubtree(file, "HKEY_CURRENT_USER\\Test")));
-            var again = parser.Parse(exported);
+            var again = RegFileParser.Parse(exported);
 
             Assert.Equal(file.Data.Keys.Order(), again.Data.Keys.Where(k => file.Data.ContainsKey(k)).Order());
             foreach (var (key, values) in file.Data)
@@ -164,11 +183,10 @@ public class RegFileWriterTests
         File.WriteAllText(source, "Windows Registry Editor Version 5.00\n\n[HKEY_CURRENT_USER\\K]\n\"Crlf\"=\"a\r\nb\"\n\"Lf\"=\"a\nb\"\n");
         try
         {
-            var parser = new RegFileParser();
-            var file = parser.Parse(source);
+            var file = RegFileParser.Parse(source);
             Assert.True(file.LfLines);
             File.WriteAllBytes(export, RegFileWriter.Encode(file, RegFileWriter.BuildFromSubtree(file, "HKEY_CURRENT_USER\\K")));
-            var back = parser.Parse(export);
+            var back = RegFileParser.Parse(export);
             Assert.False(back.LfLines);
             foreach (var name in new[] { "Crlf", "Lf" })
             {

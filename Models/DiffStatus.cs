@@ -1,30 +1,38 @@
-// Diff status used by DiffEngine to label each registry key/value vs the reference file.
-
 namespace RegCompare.Models;
 
-/// <summary>
-/// Result of a per-key or per-value diff against the reference file.
-/// </summary>
+/// <summary>How a key or a value of a file stands against the reference.</summary>
 public enum DiffStatus
 {
-    /// <summary>The item belongs to the reference file itself.</summary>
+    /// <summary>It is one of the reference itself.</summary>
     Reference,
 
-    /// <summary>The item exists in the reference file but is missing from the current file.</summary>
+    /// <summary>The reference has it, not the file.</summary>
     Missing,
 
-    /// <summary>The item exists in the current file but is absent from the reference file.</summary>
+    /// <summary>The file has it, not the reference.</summary>
     Added,
 
-    /// <summary>The item exists in both files but with a different value.</summary>
+    /// <summary>Both have it, with other data.</summary>
     Different,
 
-    /// <summary>The item exists in both files with the same value.</summary>
+    /// <summary>Both have it, with the same data.</summary>
     Identical,
 
-    /// <summary>The key exists in both files (key-level diff has no value comparison).</summary>
+    /// <summary>For a key: both have it. Its values may differ.</summary>
     Exists,
 
-    /// <summary>The item exists in neither file (used to drop irrelevant rows from rendering).</summary>
+    /// <summary>Neither has it: it is not shown.</summary>
     Hidden,
+}
+
+public static class DiffStatusExtensions
+{
+    /// <summary>What the color of a row says, in words, for the end of a sentence; nothing for a row without one.</summary>
+    public static string Spoken(this DiffStatus status) => status switch
+    {
+        DiffStatus.Missing => ", missing",
+        DiffStatus.Added => ", added",
+        DiffStatus.Different => ", different",
+        _ => "",
+    };
 }

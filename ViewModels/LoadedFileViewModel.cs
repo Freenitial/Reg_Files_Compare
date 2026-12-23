@@ -1,47 +1,32 @@
-// One row in the top "loaded files" list.
-// IsChecked changes trigger a re-comparison via MainWindowViewModel.
-// The Remove command, bound to the per-row X button, deletes the file from the list.
-
-using System;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
 using RegCompare.Models;
 
 namespace RegCompare.ViewModels;
 
-/// <summary>
-/// One loaded .reg file as displayed in the top file list.
-/// </summary>
-public sealed partial class LoadedFileViewModel : ViewModelBase
+/// <summary>A file of the list at the top of the window: its box, its X and its names.</summary>
+public sealed partial class LoadedFileViewModel(MainWindowViewModel main, RegFile file) : ViewModelBase
 {
-    public RegFile File { get; }
+    public RegFile File { get; } = file;
 
-    /// <summary>Callback invoked when the user toggles the checkbox.</summary>
-    public Action? CheckedToggled { get; init; }
-
-    /// <summary>Callback invoked when the user clicks the per-row X (remove) button.</summary>
-    public Action<LoadedFileViewModel>? RemoveRequested { get; init; }
-
+    /// <summary>Whether it is compared.</summary>
     [ObservableProperty]
-    private bool _isChecked = true;
+    public partial bool IsChecked { get; set; } = true;
 
+    /// <summary>The name in the list: the file name, or the full path when the files come from several folders.</summary>
     [ObservableProperty]
-    private string _displayName;
+    public partial string DisplayName { get; set; } = file.FileName;
 
     /// <summary>The file name, with its folder's name when another loaded file has the same name (the
     /// Reference list, where a full path would not fit).</summary>
     [ObservableProperty]
-    private string _shortName;
+    public partial string ShortName { get; set; } = file.FileName;
 
-    public LoadedFileViewModel(RegFile file)
-    {
-        File = file;
-        _displayName = file.FileName;
-        _shortName = file.FileName;
-    }
-
-    partial void OnIsCheckedChanged(bool value) => CheckedToggled?.Invoke();
+    partial void OnIsCheckedChanged(bool value) => main.OnFileTicked();
 
     [RelayCommand]
-    private void Remove() => RemoveRequested?.Invoke(this);
+    private void Remove() => main.RemoveLoadedFile(this);
+
+    /// <summary>What a screen reader says of it, and what the keyboard looks for in the Reference list.</summary>
+    public override string ToString() => ShortName;
 }

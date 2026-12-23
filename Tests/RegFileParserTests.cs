@@ -1,4 +1,3 @@
-using System.IO;
 using System.Text;
 using RegCompare.Services;
 using Xunit;
@@ -32,8 +31,7 @@ Windows Registry Editor Version 5.00
 
         try
         {
-            var parser = new RegFileParser();
-            var file = parser.Parse(path);
+            var file = RegFileParser.Parse(path);
 
             Assert.Single(file.Data);
             Assert.True(file.Data.ContainsKey("HKEY_LOCAL_MACHINE\\Software\\RegCompareTest"));
@@ -63,8 +61,7 @@ Windows Registry Editor Version 5.00
 """);
         try
         {
-            var parser = new RegFileParser();
-            var file = parser.Parse(path);
+            var file = RegFileParser.Parse(path);
 
             Assert.Equal(2, file.Data.Count);
             Assert.Equal("\"x\"", file.Data["HKEY_CURRENT_USER\\A"]["v1"]);
@@ -83,7 +80,7 @@ Windows Registry Editor Version 5.00
 """);
         try
         {
-            var file = new RegFileParser().Parse(path);
+            var file = RegFileParser.Parse(path);
             var values = file.Data["HKEY_CURRENT_USER\\Test"];
             Assert.Single(values);
             Assert.Equal("\"b\"", values["a"]);
@@ -101,12 +98,19 @@ Windows Registry Editor Version 5.00
 """);
         try
         {
-            var file = new RegFileParser().Parse(path);
+            var file = RegFileParser.Parse(path);
             var values = file.Data["HKEY_CURRENT_USER\\Test"];
             Assert.Equal("\"v1\"", values["a=b"]);
             Assert.Equal("\"v2\"", values["say \\\"hi\\\""]);
         }
         finally { File.Delete(path); }
+    }
+
+    /// <summary>The text in the ANSI code page, as an editor would save it (a missing character as a look-alike).</summary>
+    private static byte[] Ansi(string text)
+    {
+        AnsiText.TryEncode(text, out var bytes, out _);
+        return bytes;
     }
 
     // A REGEDIT4 file is ANSI: read in the system code page (Windows-1252 has € and ’ where Latin-1
@@ -117,13 +121,12 @@ Windows Registry Editor Version 5.00
         var path = Path.Combine(Path.GetTempPath(), Path.GetRandomFileName() + ".reg");
         const string text = "café 5 € l’été";
         var content = $"REGEDIT4\r\n\r\n[HKEY_CURRENT_USER\\Test]\r\n\"accent\"=\"{text}\"\r\n";
-        var ansi = AnsiEncoding.Current;
-        File.WriteAllBytes(path, ansi.GetBytes(content));
+        File.WriteAllBytes(path, Ansi(content));
         try
         {
-            var file = new RegFileParser().Parse(path);
+            var file = RegFileParser.Parse(path);
             Assert.True(file.IsRegedit4);
-            Assert.Equal($"\"{ansi.GetString(ansi.GetBytes(text))}\"", file.Data["HKEY_CURRENT_USER\\Test"]["accent"]);
+            Assert.Equal($"\"{AnsiText.Decode(Ansi(text))}\"", file.Data["HKEY_CURRENT_USER\\Test"]["accent"]);
         }
         finally { File.Delete(path); }
     }
@@ -134,10 +137,10 @@ Windows Registry Editor Version 5.00
     {
         var path = Path.Combine(Path.GetTempPath(), Path.GetRandomFileName() + ".reg");
         var content = "Windows Registry Editor Version 5.00\r\n\r\n[HKEY_CURRENT_USER\\Test]\r\n\"accent\"=\"café\"\r\n";
-        File.WriteAllBytes(path, AnsiEncoding.Current.GetBytes(content));
+        File.WriteAllBytes(path, Ansi(content));
         try
         {
-            var file = new RegFileParser().Parse(path);
+            var file = RegFileParser.Parse(path);
             Assert.False(file.IsRegedit4);
             Assert.Equal("\"café\"", file.Data["HKEY_CURRENT_USER\\Test"]["accent"]);
         }
@@ -158,7 +161,7 @@ Windows Registry Editor Version 5.00
 """);
         try
         {
-            var values = new RegFileParser().Parse(path).Data["HKEY_CURRENT_USER\\Test"];
+            var values = RegFileParser.Parse(path).Data["HKEY_CURRENT_USER\\Test"];
             Assert.Equal(2, values.Count);
             Assert.Equal("\"the default\"", values[""]);
             Assert.Equal("\"a value named (Default)\"", values["(Default)"]);
@@ -176,7 +179,7 @@ Windows Registry Editor Version 5.00
             + "\"Next\"=\"x\"\r\n");
         try
         {
-            var file = new RegFileParser().Parse(path);
+            var file = RegFileParser.Parse(path);
             Assert.Single(file.Data);
             var values = file.Data["HKEY_CURRENT_USER\\Test"];
             Assert.Equal(2, values.Count);
@@ -196,7 +199,7 @@ Windows Registry Editor Version 5.00
             + "\"Bin\"=hex:01,02,\\\r\n  03,04,\\\r\n  05\r\n\"After\"=\"y\"\r\n");
         try
         {
-            var values = new RegFileParser().Parse(path).Data["HKEY_CURRENT_USER\\Test"];
+            var values = RegFileParser.Parse(path).Data["HKEY_CURRENT_USER\\Test"];
             Assert.Equal("hex:01,02,03,04,05", values["Bin"]);
             Assert.Equal("\"y\"", values["After"]);
         }
@@ -232,7 +235,7 @@ Windows Registry Editor Version 5.00
         File.WriteAllBytes(path, Encoding.Unicode.GetBytes(content));
         try
         {
-            var file = new RegFileParser().Parse(path);
+            var file = RegFileParser.Parse(path);
             Assert.Equal("\"b\"", file.Data["HKEY_CURRENT_USER\\Test"]["a"]);
         }
         finally { File.Delete(path); }
@@ -253,8 +256,7 @@ Windows Registry Editor Version 5.00
 """);
         try
         {
-            var parser = new RegFileParser();
-            var file = parser.Parse(path);
+            var file = RegFileParser.Parse(path);
             Assert.Single(file.Data);
             Assert.Equal("\"b\"", file.Data["HKEY_CURRENT_USER\\Test"]["a"]);
         }
@@ -270,7 +272,7 @@ Windows Registry Editor Version 5.00
             + "\"Lf\"=\"a\r\nb\"\r\n\"CrLf\"=\"a\r\r\nb\"\r\n\"Next\"=\"x\"\r\n");
         try
         {
-            var values = new RegFileParser().Parse(path).Data["HKEY_CURRENT_USER\\Test"];
+            var values = RegFileParser.Parse(path).Data["HKEY_CURRENT_USER\\Test"];
             Assert.Equal("\"a\r\nb\"", values["Lf"]);
             Assert.Equal("\"a\r\r\nb\"", values["CrLf"]);
             Assert.Equal("\"x\"", values["Next"]);
@@ -297,7 +299,7 @@ Windows Registry Editor Version 5.00
             + "[HKEY_CURRENT_USER\\D\r\n\"lost\"=\"2\"\r\n");
         try
         {
-            var data = new RegFileParser().Parse(path).Data;
+            var data = RegFileParser.Parse(path).Data;
             Assert.Equal(["HKEY_CURRENT_USER\\A", "HKEY_CURRENT_USER\\B"], data.Keys.Order());
             var a = data["HKEY_CURRENT_USER\\A"];
             Assert.Equal(["d", "e", "h", "m", "s"], a.Keys.Order());
@@ -328,7 +330,7 @@ Windows Registry Editor Version 5.00
             + "\"y\"=\"2\"\r\n");
         try
         {
-            var data = new RegFileParser().Parse(path).Data;
+            var data = RegFileParser.Parse(path).Data;
             Assert.Equal(["HKEY_CURRENT_USER\\A", "HKEY_CURRENT_USER\\Software\\[x]"], data.Keys.Order());
             var a = data["HKEY_CURRENT_USER\\A"];
             Assert.Equal(["Lines", "Next"], a.Keys.Order());
@@ -347,15 +349,15 @@ Windows Registry Editor Version 5.00
         var crlf = WriteTemp("Windows Registry Editor Version 5.00\r\n\r\n[HKEY_CURRENT_USER\\T]\r\n\"s\"=\"x\"\r\n");
         try
         {
-            Assert.True(new RegFileParser().Parse(lf).LfLines);
-            Assert.False(new RegFileParser().Parse(crlf).LfLines);
+            Assert.True(RegFileParser.Parse(lf).LfLines);
+            Assert.False(RegFileParser.Parse(crlf).LfLines);
             // A header added by a script with another ending does not decide.
             File.WriteAllText(lf, "Windows Registry Editor Version 5.00\n\r\n[HKEY_CURRENT_USER\\T]\r\n\"s\"=\"x\"\r\n");
-            Assert.False(new RegFileParser().Parse(lf).LfLines);
+            Assert.False(RegFileParser.Parse(lf).LfLines);
             // A converted file whose strings hold \r\n data: those breaks are data, not line endings.
             var strings = string.Concat(Enumerable.Range(0, 5).Select(static i => $"\"v{i}\"=\"a\r\nb\"\n"));
             File.WriteAllText(lf, "Windows Registry Editor Version 5.00\n\n[HKEY_CURRENT_USER\\T]\n" + strings);
-            Assert.True(new RegFileParser().Parse(lf).LfLines);
+            Assert.True(RegFileParser.Parse(lf).LfLines);
         }
         finally
         {

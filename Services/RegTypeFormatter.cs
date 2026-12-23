@@ -1,8 +1,3 @@
-// Type inference and display formatting for raw .reg value strings.
-// Renders DWORD/QWORD with their decimal value, and decodes MULTI_SZ / EXPAND_SZ
-// hex bytes back to text (UTF-16LE, or ANSI in a REGEDIT4 file).
-
-using System;
 using System.Globalization;
 using System.Text;
 using RegCompare.Models;
@@ -10,12 +5,12 @@ using RegCompare.Models;
 namespace RegCompare.Services;
 
 /// <summary>
-/// Static helpers that infer the registry value type from the raw .reg string and produce
-/// the display representation.
+/// A value as the grids show it: its type, its name and its data, numbers with their decimal value and text
+/// decoded from its hex bytes.
 /// </summary>
 public static class RegTypeFormatter
 {
-    /// <summary>Infer the registry value type from the raw value string.</summary>
+    /// <summary>The type of a value, from its data as the file writes it.</summary>
     public static RegValueType InferType(string raw)
     {
         var span = raw.AsSpan();
@@ -34,16 +29,12 @@ public static class RegTypeFormatter
             };
         }
         if (span.StartsWith("hex(", StringComparison.OrdinalIgnoreCase)) return RegValueType.RegBinary;
-        if (span.StartsWith("hex:", StringComparison.OrdinalIgnoreCase)) return RegValueType.RegBinary;
         if (span.StartsWith("dword:", StringComparison.OrdinalIgnoreCase)) return RegValueType.RegDword;
         if (span.StartsWith("qword:", StringComparison.OrdinalIgnoreCase)) return RegValueType.RegQword;
         return RegValueType.RegSz;
     }
 
-    /// <summary>
-    /// Returns the short type name used in the values grid (the <c>REG_</c> prefix is dropped
-    /// to keep the Type column narrow - it is implicit in the column header).
-    /// </summary>
+    /// <summary>The name of a type in the grids: without <c>REG_</c>, for a narrow Type column.</summary>
     public static string GetTypeName(RegValueType type) => type switch
     {
         RegValueType.RegSz => "SZ",
@@ -56,13 +47,13 @@ public static class RegTypeFormatter
     };
 
     /// <summary>
-    /// Strip the type prefix and quoting from the raw .reg value to produce the human-readable display string.
+    /// The data of a value, from what the file writes:
     /// <list type="bullet">
-    /// <item>SZ: returns inner text with .reg escapes (<c>\\</c> -&gt; <c>\</c>, <c>\"</c> -&gt; <c>"</c>) decoded.</item>
-    /// <item>DWORD/QWORD: returns <c>0xHHHH (decimal)</c>.</item>
-    /// <item>MULTI_SZ: decodes the hex bytes, splits on null chars, joins with newlines.</item>
-    /// <item>EXPAND_SZ: decodes the hex bytes, trims trailing nulls.</item>
-    /// <item>BINARY and unrecognized values: returned as-is.</item>
+    /// <item>SZ: the text between the quotes, its .reg escapes (<c>\\</c>, <c>\"</c>) decoded.</item>
+    /// <item>DWORD, QWORD: <c>0x0000000a (10)</c>.</item>
+    /// <item>MULTI_SZ: its strings, one per line.</item>
+    /// <item>EXPAND_SZ: its text, up to the first NUL.</item>
+    /// <item>BINARY, and what cannot be read: as written.</item>
     /// </list>
     /// MULTI_SZ and EXPAND_SZ bytes are UTF-16LE in a version 5 file (an odd byte count is shown as
     /// raw text), ANSI in a <c>REGEDIT4</c> file (<paramref name="regedit4"/>).
@@ -78,41 +69,34 @@ public static class RegTypeFormatter
         }
         if (span.StartsWith("dword:", StringComparison.OrdinalIgnoreCase))
         {
-            var hex = raw[6..];
-            if (uint.TryParse(hex, NumberStyles.HexNumber, CultureInfo.InvariantCulture, out var dec))
-            {
-                return $"0x{hex} ({dec})";
-            }
-            return "0x" + hex;
+            var hex = span[6..].Trim();
+            return uint.TryParse(hex, NumberStyles.AllowHexSpecifier, CultureInfo.InvariantCulture, out var number) ? $"0x{hex} ({number})" : $"0x{hex}";
         }
         if (span.StartsWith("qword:", StringComparison.OrdinalIgnoreCase))
         {
-            var hex = raw[6..];
-            if (ulong.TryParse(hex, NumberStyles.HexNumber, CultureInfo.InvariantCulture, out var dec))
-            {
-                return $"0x{hex} ({dec})";
-            }
-            return "0x" + hex;
+            var hex = span[6..].Trim();
+            return ulong.TryParse(hex, NumberStyles.AllowHexSpecifier, CultureInfo.InvariantCulture, out var number) ? $"0x{hex} ({number})" : $"0x{hex}";
         }
         // Hex data read as RegData compares it (hex(04), a trailing comma), so that what shows the same
-        // compares the same.
-        if (RegData.TryParseHex(raw, out var type, out var bytes))
+        // compares the same. Binary data shows as written: its bytes are not even read.
+        if (RegData.TryParseHexType(raw, out var type, out _) && type is 2 or 4 or 7 or 0xb && RegData.TryParseHex(raw, out _, out var bytes))
         {
             return type switch
             {
                 7 => DecodeMultiSz(bytes, regedit4),
                 2 => DecodeExpandSz(bytes, regedit4),
-                0xb => DecodeLittleEndianNumber(bytes, byteCount: 8),
-                4 => DecodeLittleEndianNumber(bytes, byteCount: 4),
-                _ => null,
+                _ => DecodeLittleEndianNumber(bytes, type == 4 ? 4 : 8),
             } ?? raw;
         }
         return raw;
     }
 
-    /// <summary>A text as written between quotes in a .reg file (a value name), without its escapes:
-    /// <c>\\</c> -&gt; <c>\</c>, <c>\"</c> -&gt; <c>"</c>.</summary>
-    public static string Unescape(string text) => UnescapeRegString(text);
+    /// <summary>
+    /// The name of a value as the grids show it, as Registry Editor does: <c>(Default)</c> for the default
+    /// value, whose name is empty, the others without their .reg escapes (<c>C:\\Windows</c> reads
+    /// <c>C:\Windows</c>).
+    /// </summary>
+    public static string GetDisplayName(string name) => name.Length == 0 ? "(Default)" : UnescapeRegString(name);
 
     private static string UnescapeRegString(ReadOnlySpan<char> inner)
     {
@@ -159,7 +143,7 @@ public static class RegTypeFormatter
     /// </summary>
     private static string? DecodeText(byte[] bytes, bool ansi)
     {
-        if (ansi) return AnsiEncoding.Current.GetString(bytes);
+        if (ansi) return AnsiText.Decode(bytes);
         if (bytes.Length % 2 != 0) return null;
         return Encoding.Unicode.GetString(bytes);
     }

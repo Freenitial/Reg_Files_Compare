@@ -1,10 +1,3 @@
-// Names that tell files apart when several share one.
-
-using System;
-using System.Collections.Generic;
-using System.IO;
-using System.Linq;
-
 namespace RegCompare.Services;
 
 /// <summary>The names files are shown by in titles and lists.</summary>
@@ -26,27 +19,21 @@ public static class FileNames
             var members = group.ToList();
             for (var depth = 1; ; depth++)
             {
-                var tails = members.Select(i => FolderTail(paths[i], depth, out _)).ToList();
-                var whole = members.All(i => { FolderTail(paths[i], depth, out var all); return all; });
-                if (whole || tails.Distinct(StringComparer.OrdinalIgnoreCase).Count() == tails.Count)
-                {
-                    for (var k = 0; k < members.Count; k++) names[members[k]] = $"{names[members[k]]} ({tails[k]})";
-                    break;
-                }
+                var tails = members.Select(i => FolderTail(paths[i], depth)).ToList();
+                var apart = tails.Select(static tail => tail.Text).Distinct(StringComparer.OrdinalIgnoreCase).Count() == tails.Count;
+                if (!apart && !tails.All(static tail => tail.IsWhole)) continue;
+                for (var k = 0; k < members.Count; k++) names[members[k]] += $" ({tails[k].Text})";
+                break;
             }
         }
         return names;
     }
 
-    /// <summary>
-    /// The last <paramref name="depth"/> folders of the path's folder, or the whole folder (its root
-    /// included) when it has no more (<paramref name="whole"/>).
-    /// </summary>
-    private static string FolderTail(string path, int depth, out bool whole)
+    /// <summary>The last <paramref name="depth"/> folders of the path, or its whole folder (its root included) when it has no more.</summary>
+    private static (string Text, bool IsWhole) FolderTail(string path, int depth)
     {
         var folder = Path.GetDirectoryName(path) ?? "";
         var segments = folder.TrimEnd('\\').Split('\\');
-        whole = depth >= segments.Length;
-        return whole ? folder : string.Join('\\', segments[^depth..]);
+        return depth >= segments.Length ? (folder, true) : (string.Join('\\', segments[^depth..]), false);
     }
 }

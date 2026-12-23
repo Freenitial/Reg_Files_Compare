@@ -1,89 +1,38 @@
-// Single registry-key node of a column's key tree.
-
-using System.Collections.Generic;
-using System.Collections.ObjectModel;
-using Avalonia;
-using CommunityToolkit.Mvvm.ComponentModel;
 using RegCompare.Models;
+using RegCompare.Services;
 
 namespace RegCompare.ViewModels;
 
 /// <summary>
-/// Node inside a column's key tree. Holds the segment name (last path component) and the
-/// pre-computed diff status used by styling to color/bold/strike-through the row.
+/// A key, or a level of a key's path that is not a key of its own (it then has no status). What sets it
+/// apart from the reference gives its row its look.
 /// </summary>
-public sealed partial class KeyNodeViewModel(string name, string path) : ObservableObject, ITreeRow<KeyNodeViewModel>
+public sealed class KeyNodeViewModel(string path, DiffStatus status = DiffStatus.Hidden, bool isChange = false, bool differs = false)
+    : TreeNodeViewModel<KeyNodeViewModel>
 {
-    /// <summary>Last segment of the registry path (the displayed text).</summary>
-    public string Name { get; } = name;
-
-    /// <summary>Full registry path from the root (used as the sync key across columns).</summary>
+    /// <summary>The full path: what the columns share when a key is selected.</summary>
     public string Path { get; } = path;
 
-    /// <summary>Child sub-keys.</summary>
-    public ObservableCollection<KeyNodeViewModel> Children { get; } = [];
+    /// <summary>The last level of the path, which the row shows.</summary>
+    public string Name => field ??= Path[(Path.LastIndexOf('\\') + 1)..];
 
-    IList<KeyNodeViewModel> ITreeRow<KeyNodeViewModel>.Children => Children;
+    public override string Text => Name;
 
-    /// <summary>True when this node has at least one child sub-key.</summary>
-    public bool HasChildren => Children.Count > 0;
+    public DiffStatus Status { get; } = status;
 
-    /// <summary>Depth in the tree (0 for a hive): the row's indentation.</summary>
-    public int Depth
-    {
-        get;
-        set
-        {
-            if (field == value) return;
-            field = value;
-            OnPropertyChanged(nameof(Indent));
-        }
-    }
+    /// <summary>Shown in bold. In the reference, a key is so too when only one below it changed.</summary>
+    public bool IsChange { get; } = isChange;
 
-    /// <summary>Left margin of the row: one step per level.</summary>
-    public Thickness Indent => new(Depth * 16, 0, 0, 0);
+    /// <summary>Whether the key itself, or one of its own values, changed: F3 stops there.</summary>
+    public bool Differs { get; } = differs;
 
-    public KeyNodeViewModel? Parent { get; set; }
-
-    public TreeRows<KeyNodeViewModel>? Owner { get; set; }
-
-    [ObservableProperty]
-    private DiffStatus _status = DiffStatus.Hidden;
-
-    /// <summary>True when this node should be drawn with the diff color/bold treatment.</summary>
-    [ObservableProperty]
-    private bool _isChange;
-
-    [ObservableProperty]
-    private bool _isExpanded;
-
-    /// <summary>Convenience flag for the Strikethrough converter.</summary>
+    public bool IsAdded => Status == DiffStatus.Added;
     public bool IsMissing => Status == DiffStatus.Missing;
+    public bool IsDifferent => Status == DiffStatus.Different;
 
-    partial void OnStatusChanged(DiffStatus value) => OnPropertyChanged(nameof(IsMissing));
+    /// <summary>Whether a key is below this one, at any depth.</summary>
+    public bool IsAbove(string path) => DiffEngine.IsBelow(path, Path);
 
-    partial void OnIsExpandedChanged(bool value) => Owner?.OnExpandedChanged(this);
-
-    /// <summary>Recursively walks all descendants in depth-first order.</summary>
-    public IEnumerable<KeyNodeViewModel> EnumerateDescendants()
-    {
-        foreach (var child in Children)
-        {
-            yield return child;
-            foreach (var grand in child.EnumerateDescendants()) yield return grand;
-        }
-    }
-
-    /// <summary>
-    /// Re-fire PropertyChanged for the brush-bound properties so the theme-aware converter
-    /// is forced to re-resolve against the current <c>ActualThemeVariant</c>. Called after a
-    /// dark/light switch (the converter snapshots a brush at evaluation time and would
-    /// otherwise keep the stale brush from the previous theme).
-    /// </summary>
-    public void RefreshThemeBindings()
-    {
-        OnPropertyChanged(nameof(Status));
-        OnPropertyChanged(nameof(IsChange));
-        OnPropertyChanged(nameof(IsMissing));
-    }
+    /// <summary>With what its color says.</summary>
+    public override string ToString() => Name + Status.Spoken();
 }

@@ -1,16 +1,12 @@
-using System;
-using System.Collections.Generic;
-using System.IO;
-using System.Linq;
-using System.Threading;
-using System.Threading.Tasks;
 using Avalonia;
+using Avalonia.Automation;
+using Avalonia.Automation.Peers;
 using Avalonia.Controls;
+using Avalonia.Controls.Primitives;
 using Avalonia.Headless;
 using Avalonia.Input;
 using Avalonia.Threading;
 using Avalonia.VisualTree;
-using Microsoft.Extensions.Logging.Abstractions;
 using RegCompare.Services;
 using RegCompare.ViewModels;
 using RegCompare.Views;
@@ -19,47 +15,19 @@ using Xunit;
 namespace RegCompare.Tests;
 
 /// <summary>
-/// The application without a screen: the real views, driven as a user would, with real text (Skia
-/// and the Inter font, as the application draws it).
-/// </summary>
-public static class HeadlessApp
-{
-    public static AppBuilder BuildAvaloniaApp() => AppBuilder.Configure<App>()
-        .UseSkia()
-        .WithInterFont()
-        .UseHeadless(new AvaloniaHeadlessPlatformOptions { UseHeadlessDrawing = false });
-}
-
-/// <summary>One Avalonia application per process: every window test shares it.</summary>
-public sealed class HeadlessSession : IDisposable
-{
-    public HeadlessUnitTestSession Session { get; } = HeadlessUnitTestSession.StartNew(typeof(HeadlessApp));
-
-    public void Dispose() => Session.Dispose();
-}
-
-[CollectionDefinition("Headless")]
-public sealed class HeadlessCollection : ICollectionFixture<HeadlessSession>;
-
-/// <summary>
 /// The main window with three exports: when the comparison is made again, and what stays selected.
 /// </summary>
 [Collection("Headless")]
-public sealed class MainWindowTests : IDisposable
+public sealed class MainWindowTests : WindowTestBase
 {
-    private const string Contoso = @"HKEY_LOCAL_MACHINE\SOFTWARE\Contoso";
-    private const string Browser = @"HKEY_LOCAL_MACHINE\SOFTWARE\Contoso\Browser";
     private const string Extra = @"HKEY_LOCAL_MACHINE\SOFTWARE\Contoso\Extra";
 
-    private readonly HeadlessSession _headless;
-    private readonly string _dir = Directory.CreateTempSubdirectory().FullName;
     private readonly string _baseline;
     private readonly string _ws1;
     private readonly string _ws2;
 
-    public MainWindowTests(HeadlessSession headless)
+    public MainWindowTests(HeadlessSession headless) : base(headless)
     {
-        _headless = headless;
         _baseline = Write("baseline.reg", $"""
             [{Contoso}]
             "Version"="1.0"
@@ -93,66 +61,6 @@ public sealed class MainWindowTests : IDisposable
             """);
     }
 
-    public void Dispose() => Directory.Delete(_dir, recursive: true);
-
-    private string Write(string name, string body)
-    {
-        var path = Path.Combine(_dir, name);
-        File.WriteAllText(path, "Windows Registry Editor Version 5.00\r\n\r\n" + body.ReplaceLineEndings("\r\n") + "\r\n");
-        return path;
-    }
-
-    private Task Run(Func<Task> test) => _headless.Session.Dispatch(async () =>
-    {
-        await test();
-        return true;
-    }, CancellationToken.None);
-
-    private static (MainWindowViewModel Vm, MainWindow Window) Open(params string[] files)
-    {
-        var vm = new MainWindowViewModel(new RegFileParser(), new DragDropService(), new ThemeService(), NullLogger<MainWindowViewModel>.Instance);
-        var window = new MainWindow { DataContext = vm, Width = 1600, Height = 900 };
-        window.Show();
-        foreach (var file in files)
-        {
-            var added = vm.AddRegFileAsync(file);
-            for (var i = 0; i < 1000 && !added.IsCompleted; i++) { Thread.Sleep(5); Pump(window); }
-            Assert.True(added.Result);
-        }
-        Pump(window);
-        return (vm, window);
-    }
-
-    private static void Pump(Window window)
-    {
-        Dispatcher.UIThread.RunJobs();
-        window.UpdateLayout();
-        Dispatcher.UIThread.RunJobs();
-    }
-
-    /// <summary>Wait until no comparison runs (a replayed one included), then let the views catch up.</summary>
-    private static async Task Idle(MainWindowViewModel vm, Window window)
-    {
-        for (var round = 0; round < 2; round++)
-        {
-            for (var i = 0; i < 1000 && (vm.IsComparing || vm.IsLoading); i++) await Task.Delay(10);
-            await Task.Delay(30);
-            Pump(window);
-        }
-        Assert.False(vm.IsComparing);
-    }
-
-    private static async Task Compare(MainWindowViewModel vm, Window window)
-    {
-        await vm.CompareCommand.ExecuteAsync(null);
-        await Idle(vm, window);
-    }
-
-    private static List<FileColumnViewModel> FileColumns(MainWindowViewModel vm) => vm.Columns.OfType<FileColumnViewModel>().ToList();
-
-    private static FileColumnView ViewOf(Window window, ColumnViewModelBase column) =>
-        window.GetVisualDescendants().OfType<FileColumnView>().Single(v => ReferenceEquals(v.DataContext, column));
-
     private static KeyNodeViewModel? Find(IEnumerable<KeyNodeViewModel> nodes, string path)
     {
         foreach (var node in nodes)
@@ -166,15 +74,14 @@ public sealed class MainWindowTests : IDisposable
     /// <summary>Select a key, then a value, in a file column, as clicks do.</summary>
     private static void Select(Window window, FileColumnViewModel column, string key, string? value)
     {
-        var view = ViewOf(window, column);
         // A click reaches a row its parents show: they are opened first, as the user would.
-        var node = Find(column.Roots, key)!;
+        var node = Find(column.Rows.Roots, key)!;
         for (var parent = node.Parent; parent is not null; parent = parent.Parent) parent.IsExpanded = true;
         Pump(window);
-        view.FindControl<ListBox>("KeysTree")!.SelectedItem = node;
+        TreeOf(window, column).SelectedItem = node;
         Pump(window);
         if (value is null) return;
-        view.FindControl<ListBox>("ValuesGrid")!.SelectedItem = column.ValueRows.Single(r => r.Name == value);
+        GridOf(window, column).SelectedItem = column.ValueRows.Single(r => r.Name == value);
         Pump(window);
     }
 
@@ -241,7 +148,7 @@ public sealed class MainWindowTests : IDisposable
         await vm.HandleDroppedPathsAsync([_ws2]);
         await Idle(vm, window);
         Assert.Equal(3, FileColumns(vm).Count);
-        Assert.Equal("Compared files = 3", vm.StatusText);
+        Assert.Equal("Compared files = 3   |   3 keys differ (F3: next, Shift+F3: previous)", vm.StatusText);
         window.Close();
     });
 
@@ -253,24 +160,122 @@ public sealed class MainWindowTests : IDisposable
         await Compare(vm, window);
         Select(window, FileColumns(vm)[0], Browser, "HomepageLocation");
         Assert.Equal(Browser, vm.SelectedKeyPath);
-        Assert.Equal("HomepageLocation", vm.SelectedValueName);
+        Assert.Equal(["HomepageLocation"], vm.SelectedValueNames);
 
         vm.ShowOnlyChanges = false;
         Pump(window);
         vm.HideEmptyAddedNodes = true;
         Pump(window);
-        vm.Theme.IsDark = false;
+        vm.IsDark = false;
         Pump(window);
 
         Assert.Equal(Browser, vm.SelectedKeyPath);
-        Assert.Equal("HomepageLocation", vm.SelectedValueName);
+        Assert.Equal(["HomepageLocation"], vm.SelectedValueNames);
         foreach (var column in FileColumns(vm))
         {
             Assert.Equal(Browser, column.SelectedNode?.Path);
-            Assert.Equal("HomepageLocation", column.SelectedValueRow?.Name);
-            Assert.Same(column.SelectedValueRow, ViewOf(window, column).FindControl<ListBox>("ValuesGrid")!.SelectedItem);
+            Assert.Equal(["HomepageLocation"], ValuesOf(column));
+            Assert.Equal(column.SelectedValueRows, GridOf(window, column).Selection.SelectedItems);
         }
-        vm.Theme.IsDark = true;
+        vm.IsDark = true;
+        window.Close();
+    });
+
+    // Half a surrogate pair, in a name, a datum or a key, is no character: it is drawn, measured, copied and
+    // found all the same.
+    [Fact]
+    public Task HalfSurrogatePairs_AreShown() => Run(async () =>
+    {
+        var odd = PathOf("odd.reg");
+        var text = $"Windows Registry Editor Version 5.00\r\n\r\n[{Contoso}\uD800]\r\n\"n\uDC00\"=\"x\uD800y\"\r\n";
+        File.WriteAllBytes(odd, [0xFF, 0xFE, .. System.Runtime.InteropServices.MemoryMarshal.AsBytes(text.AsSpan())]);
+        var (vm, window) = Open(_baseline, odd);
+        await Compare(vm, window);
+        Select(window, FileColumns(vm)[1], Contoso + "\uD800", "n\uDC00");
+        window.CaptureRenderedFrame()!.Dispose();
+        Assert.Equal("x\uD800y", FileColumns(vm)[1].ValueRows.Single().DisplayValue);
+        Assert.Contains("x\uD800y", ValueRowsText.Rows(FileColumns(vm)[1].ValueRows));
+
+        vm.SearchTerm = "x\uD800";
+        await vm.AddSearchColumnCommand.ExecuteAsync(null);
+        Pump(window);
+        Assert.Equal("1 key in 1 file", vm.Columns.OfType<SearchColumnViewModel>().Single().InfoText);
+        window.Close();
+    });
+
+    /// <summary>How the text of a row looks: its color, bold or not, struck through or not.</summary>
+    private static (string Color, bool Bold, bool Struck) LookOf(ListBox list, object row, string text)
+    {
+        var block = list.ContainerFromItem(row)!.GetVisualDescendants().OfType<TextBlock>().First(t => t.Text == text);
+        return (((Avalonia.Media.ISolidColorBrush)block.Foreground!).Color.ToUInt32().ToString("x8"), block.FontWeight == Avalonia.Media.FontWeight.Bold, block.TextDecorations is { Count: > 0 });
+    }
+
+    // Colors, bold and strike-through say how a key or a value stands against the reference, in the colors
+    // of the theme; a row reused for another key takes that key's look.
+    [Fact]
+    public Task RowsLookLikeTheirStatus_InBothThemes() => Run(async () =>
+    {
+        var other = Write("other.reg", $"""
+            [{Contoso}]
+            "Version"="3.0"
+
+            [{Extra}]
+            "New"="1"
+            """);
+        var (vm, window) = Open(_baseline, other);
+        vm.ShowOnlyChanges = false;
+        await Compare(vm, window);
+        vm.ExpandAllCommand.Execute(null);
+        Pump(window);
+        var column = FileColumns(vm)[1];
+        var tree = TreeOf(window, column);
+
+        foreach (var (dark, normal, added, missing, different) in new[]
+        {
+            (true, "ffffffff", "ffa4c46c", "ffe07070", "ff7cb0ff"),
+            (false, "ff000000", "ff6b8e23", "ffcd5c5c", "ff4a78d6"),
+        })
+        {
+            vm.IsDark = dark;
+            Pump(window);
+            Assert.Equal((normal, false, false), LookOf(tree, column.Rows[0], "HKEY_LOCAL_MACHINE"));
+            Assert.Equal((different, true, false), LookOf(tree, column.NodeAt(Contoso)!, "Contoso"));
+            Assert.Equal((added, true, false), LookOf(tree, column.NodeAt(Extra)!, "Extra"));
+            Assert.Equal((missing, true, true), LookOf(tree, column.NodeAt(Browser)!, "Browser"));
+
+            Select(window, column, Extra, null);
+            Assert.Equal((added, true, false), LookOf(GridOf(window, column), column.ValueRows[0], "New"));
+            Select(window, FileColumns(vm)[0], Browser, null);
+            Assert.Empty(column.ValueRows);
+            Assert.Equal((normal, true, false), LookOf(GridOf(window, FileColumns(vm)[0]), FileColumns(vm)[0].ValueRows[0], "(Default)"));
+            Select(window, column, Contoso, null);
+            Assert.Equal((different, true, false), LookOf(GridOf(window, column), column.ValueRows[0], "3.0"));
+        }
+        vm.IsDark = true;
+        window.Close();
+    });
+
+    // The values grid of a search column copies, but does not export: its rows come from several files.
+    [Fact]
+    public Task OnlyFileColumns_ExportValues() => Run(async () =>
+    {
+        var (vm, window) = Open(_baseline, _ws1);
+        await Compare(vm, window);
+        vm.SearchTerm = "Homepage";
+        await vm.AddSearchColumnCommand.ExecuteAsync(null);
+        Pump(window);
+
+        List<string?> MenuOf(ColumnViewModelBase column)
+        {
+            var grid = GridOf(window, column);
+            grid.ContextMenu!.Open(grid);
+            Pump(window);
+            var items = grid.ContextMenu.Items.OfType<MenuItem>().Where(static item => item.IsVisible).Select(static item => item.Header as string).ToList();
+            grid.ContextMenu.Close();
+            return items;
+        }
+        Assert.Equal(["Copy Row(s)", "Copy Name", "Copy Data", "Export...", "Show in Registry Editor"], MenuOf(vm.Columns[0]));
+        Assert.Equal(["Copy Row(s)", "Copy Name", "Copy Data", "Show in Registry Editor"], MenuOf(vm.Columns[2]));
         window.Close();
     });
 
@@ -282,13 +287,13 @@ public sealed class MainWindowTests : IDisposable
         await Compare(vm, window);
         var columns = FileColumns(vm);
         Select(window, columns[0], Browser, "");
-        Assert.Equal("", vm.SelectedValueName);
-        Assert.Equal("", columns[1].SelectedValueRow?.Name);
-        Assert.Equal("(Default)", columns[1].SelectedValueRow?.DisplayName);
+        Assert.Equal([""], vm.SelectedValueNames);
+        Assert.Equal([""], ValuesOf(columns[1]));
+        Assert.Equal("(Default)", columns[1].SelectedValueRows.Single().DisplayName);
 
         Select(window, columns[0], Contoso, null);
-        Assert.Null(vm.SelectedValueName);
-        Assert.All(columns, static c => Assert.Null(c.SelectedValueRow));
+        Assert.Empty(vm.SelectedValueNames);
+        Assert.All(columns, static c => Assert.Empty(c.SelectedValueRows));
         window.Close();
     });
 
@@ -299,23 +304,23 @@ public sealed class MainWindowTests : IDisposable
         var (vm, window) = Open(_baseline, _ws1);
         await Compare(vm, window);
         vm.SearchTerm = "Homepage";
-        vm.AddSearchColumnCommand.Execute(null);
+        await vm.AddSearchColumnCommand.ExecuteAsync(null);
         Pump(window);
         var search = vm.Columns.OfType<SearchColumnViewModel>().Single();
         var columns = FileColumns(vm);
         Assert.Equal(Browser, vm.SelectedKeyPath);
 
         Select(window, columns[0], Browser, "HomepageLocation");
-        Assert.Equal("HomepageLocation", search.SelectedValueRow?.Name);
+        Assert.Equal(["HomepageLocation"], ValuesOf(search));
 
-        var searchView = window.GetVisualDescendants().OfType<SearchColumnView>().Single();
-        searchView.FindControl<ListBox>("SearchValuesGrid")!.SelectedItem = null;
+        var searchGrid = GridOf(window, search);
+        searchGrid.SelectedItem = null;
         Pump(window);
-        Assert.Null(vm.SelectedValueName);
-        searchView.FindControl<ListBox>("SearchValuesGrid")!.SelectedItem = search.ValueRows.Single(r => r.Name == "HomepageLocation");
+        Assert.Empty(vm.SelectedValueNames);
+        searchGrid.SelectedItem = search.ValueRows.Single(r => r.Name == "HomepageLocation");
         Pump(window);
-        Assert.Equal("HomepageLocation", vm.SelectedValueName);
-        Assert.Equal("HomepageLocation", columns[1].SelectedValueRow?.Name);
+        Assert.Equal(["HomepageLocation"], vm.SelectedValueNames);
+        Assert.Equal(["HomepageLocation"], ValuesOf(columns[1]));
         window.Close();
     });
 
@@ -328,10 +333,10 @@ public sealed class MainWindowTests : IDisposable
         vm.HideEmptyAddedNodes = true;
         Pump(window);
         var ws1 = FileColumns(vm)[1];
-        Assert.Null(Find(ws1.Roots, Extra));
+        Assert.Null(Find(ws1.Rows.Roots, Extra));
 
         vm.SearchTerm = "Extra";
-        vm.AddSearchColumnCommand.Execute(null);
+        await vm.AddSearchColumnCommand.ExecuteAsync(null);
         Pump(window);
         Assert.Equal(Extra, vm.SelectedKeyPath);
         Assert.Null(ws1.SelectedNode);
@@ -355,6 +360,20 @@ public sealed class MainWindowTests : IDisposable
         return Task.CompletedTask;
     });
 
+    // An estimate counts the spaces: a sentence is not taken for narrower than twenty words that it is wider than.
+    [Fact]
+    public Task Estimate_CountsTheSpaces() => Run(() =>
+    {
+        const string sentence = "a b c d e f g h i j k l m n o p q r s t u v w x y z";
+        foreach (var text in new[] { sentence, "a a", "The quick brown fox jumps over the lazy dog", "0x0000000a (10)" })
+            Assert.Equal(TextWidth.Measure(text), TextWidth.Estimate(text), tolerance: TextWidth.Measure(text) / 50);
+
+        var words = Enumerable.Repeat(new string('a', 30), 20).ToList();
+        Assert.True(TextWidth.Measure(words[0]) < TextWidth.Measure(sentence));
+        Assert.Equal(TextWidth.Measure(sentence), TextWidth.Widest([.. words, sentence]));
+        return Task.CompletedTask;
+    });
+
     // The Data column is as wide as its widest datum drawn in the grid's own font (Inter, bold).
     [Fact]
     public Task DataColumn_FitsTheWidestDatumAsDrawn() => Run(async () =>
@@ -369,7 +388,7 @@ public sealed class MainWindowTests : IDisposable
         var column = FileColumns(vm)[1];
         Select(window, column, Browser, null);
 
-        var cell = ViewOf(window, column).FindControl<ListBox>("ValuesGrid")!
+        var cell = GridOf(window, column)
             .GetVisualDescendants().OfType<TextBlock>().First(t => t.Text == column.ValueRows.Single(r => r.Name == "Long").DisplayValue);
         var probe = new TextBlock
         {
@@ -393,21 +412,21 @@ public sealed class MainWindowTests : IDisposable
         var (vm, window) = Open(_baseline, _ws1);
         await Compare(vm, window);
         vm.SearchTerm = "Homepage";
-        vm.AddSearchColumnCommand.Execute(null);
+        await vm.AddSearchColumnCommand.ExecuteAsync(null);
         Pump(window);
         var search = vm.Columns.OfType<SearchColumnViewModel>().Single();
         var columns = FileColumns(vm);
 
         Select(window, columns[0], Contoso, "Version");
-        Assert.Null(search.SelectedValueRow);
+        Assert.Empty(search.SelectedValueRows);
 
-        var searchGrid = window.GetVisualDescendants().OfType<SearchColumnView>().Single().FindControl<ListBox>("SearchValuesGrid")!;
+        var searchGrid = GridOf(window, search);
         searchGrid.SelectedItem = search.ValueRows.Single(r => r.Name == "HomepageLocation");
         Pump(window);
         Assert.Equal(Browser, vm.SelectedKeyPath);
-        Assert.Equal("HomepageLocation", vm.SelectedValueName);
+        Assert.Equal(["HomepageLocation"], vm.SelectedValueNames);
         Assert.Equal(Browser, columns[0].SelectedNode?.Path);
-        Assert.Equal("HomepageLocation", columns[1].SelectedValueRow?.Name);
+        Assert.Equal(["HomepageLocation"], ValuesOf(columns[1]));
         window.Close();
     });
 
@@ -427,11 +446,11 @@ public sealed class MainWindowTests : IDisposable
         Assert.Equal(Browser, FileColumns(vm)[0].SelectedNode?.Path);
         Assert.Equal(Browser, FileColumns(vm)[1].SelectedNode?.Path);
         Assert.Null(FileColumns(vm)[2].SelectedNode);   // ws2.reg: identical there, hidden by Show only changes
-        Assert.Equal("HomepageLocation", FileColumns(vm)[1].SelectedValueRow?.Name);
+        Assert.Equal(["HomepageLocation"], ValuesOf(FileColumns(vm)[1]));
 
         var running = vm.CompareCommand.ExecuteAsync(null);
         vm.SearchTerm = "Version";
-        vm.AddSearchColumnCommand.Execute(null);
+        await vm.AddSearchColumnCommand.ExecuteAsync(null);
         await running;
         await Idle(vm, window);
         Assert.All(vm.Columns.Take(3), static c => Assert.IsType<FileColumnViewModel>(c));
@@ -468,7 +487,7 @@ public sealed class MainWindowTests : IDisposable
     public Task LoadProblems_StayAfterTheComparison() => Run(async () =>
     {
         var empty = Write("empty.reg", "");
-        var vm = new MainWindowViewModel(new RegFileParser(), new DragDropService(), new ThemeService(), NullLogger<MainWindowViewModel>.Instance);
+        var vm = new MainWindowViewModel();
         var window = new MainWindow { DataContext = vm, Width = 1600, Height = 900 };
         window.Show();
         await vm.OpenAtStartAsync([_baseline, _ws1, empty]);
@@ -478,13 +497,6 @@ public sealed class MainWindowTests : IDisposable
         Assert.Contains($"No registry key in: {empty}", vm.StatusText, StringComparison.Ordinal);
         window.Close();
     });
-
-    private static void Press(Window window, PhysicalKey key)
-    {
-        window.KeyPressQwerty(key, RawInputModifiers.None);
-        window.KeyReleaseQwerty(key, RawInputModifiers.None);
-        Pump(window);
-    }
 
     // The arrow keys move in the key tree as in a tree: Right opens a key, then goes to its first child;
     // Left goes to the parent, or closes an open key; Up / Down go on from the row reached.
@@ -496,7 +508,7 @@ public sealed class MainWindowTests : IDisposable
         vm.CollapseAllCommand.Execute(null);
         Pump(window);
         var column = FileColumns(vm)[0];
-        var list = ViewOf(window, column).FindControl<ListBox>("KeysTree")!;
+        var list = TreeOf(window, column);
         var hive = column.Rows[0];
         list.SelectedItem = hive;
         Pump(window);
@@ -529,7 +541,7 @@ public sealed class MainWindowTests : IDisposable
         await Compare(vm, window);
         var column = FileColumns(vm)[0];
         Select(window, column, Browser, null);
-        var list = ViewOf(window, column).FindControl<ListBox>("KeysTree")!;
+        var list = TreeOf(window, column);
 
         list.SelectedItem = null;
         Pump(window);
@@ -547,7 +559,7 @@ public sealed class MainWindowTests : IDisposable
         await Compare(vm, window);
         var column = FileColumns(vm)[0];
         Select(window, column, Browser, null);
-        var list = ViewOf(window, column).FindControl<ListBox>("KeysTree")!;
+        var list = TreeOf(window, column);
 
         column.SelectedNode!.Parent!.IsExpanded = false;
         Pump(window);
@@ -571,7 +583,7 @@ public sealed class MainWindowTests : IDisposable
         vm.ExpandAllCommand.Execute(null);
         Pump(window);
         var column = FileColumns(vm)[0];
-        var list = ViewOf(window, column).FindControl<ListBox>("KeysTree")!;
+        var list = TreeOf(window, column);
         var scroller = list.GetVisualDescendants().OfType<ScrollViewer>().First();
 
         var width = scroller.Extent.Width;
@@ -601,8 +613,7 @@ public sealed class MainWindowTests : IDisposable
         singleWindow.Close();
     });
 
-    // In a values grid the arrow keys move one selected row (a click toggles rows), and the other
-    // columns follow it.
+    // In a values grid the arrow keys move the selected row, and the other columns follow it.
     [Fact]
     public Task ArrowKeys_InTheValuesGrid_MoveOneSelectedRow() => Run(async () =>
     {
@@ -610,17 +621,17 @@ public sealed class MainWindowTests : IDisposable
         await Compare(vm, window);
         var columns = FileColumns(vm);
         Select(window, columns[0], Browser, "");
-        var grid = ViewOf(window, columns[0]).FindControl<ListBox>("ValuesGrid")!;
+        var grid = GridOf(window, columns[0]);
         grid.ContainerFromItem(grid.SelectedItem!)!.Focus(NavigationMethod.Directional);
 
         Press(window, PhysicalKey.ArrowDown);
         Assert.Single(grid.SelectedItems!);
-        Assert.Equal("HomepageLocation", columns[0].SelectedValueRow!.Name);
-        Assert.Equal("HomepageLocation", columns[1].SelectedValueRow!.Name);
+        Assert.Equal(["HomepageLocation"], ValuesOf(columns[0]));
+        Assert.Equal(["HomepageLocation"], ValuesOf(columns[1]));
         Press(window, PhysicalKey.ArrowDown);
         Press(window, PhysicalKey.ArrowUp);
         Assert.Single(grid.SelectedItems!);
-        Assert.Equal("HomepageLocation", columns[0].SelectedValueRow!.Name);
+        Assert.Equal(["HomepageLocation"], ValuesOf(columns[0]));
         window.Close();
     });
 
@@ -632,7 +643,7 @@ public sealed class MainWindowTests : IDisposable
         await Compare(vm, window);
         var column = FileColumns(vm)[0];
         Select(window, column, Browser, null);
-        var list = ViewOf(window, column).FindControl<ListBox>("KeysTree")!;
+        var list = TreeOf(window, column);
         var contoso = column.SelectedNode!.Parent!;
         contoso.IsExpanded = false;
         Pump(window);
@@ -687,7 +698,106 @@ public sealed class MainWindowTests : IDisposable
 
         vm.RemoveLoadedFile(vm.LoadedFiles.Single(f => f.File.Path == empty));
         await Compare(vm, window);
-        Assert.Equal("Compared files = 2", vm.StatusText);
+        Assert.Equal("Compared files = 2   |   2 keys differ (F3: next, Shift+F3: previous)", vm.StatusText);
+        window.Close();
+    });
+
+    // Every control that takes the focus says what it is to a screen reader, and every row what it shows: never
+    // the name of a class. What the color of a row says is said too.
+    [Fact]
+    public Task EveryControlAndRow_HasAName() => Run(async () =>
+    {
+        var (vm, window) = Open(_baseline, _ws1);
+        await Compare(vm, window);
+        vm.SearchTerm = "contoso";
+        await vm.AddSearchColumnCommand.ExecuteAsync(null);
+        var column = FileColumns(vm)[1];
+        Select(window, column, Browser, "HomepageLocation");
+
+        static string NameOf(Control control) => ControlAutomationPeer.CreatePeerForElement(control).GetName();
+        // The box of a drop-down list and the grips say nothing: they are parts of a control, or left to the mouse.
+        var controls = window.GetVisualDescendants().OfType<Control>()
+            .Where(static control => control is { Focusable: true, IsEffectivelyVisible: true } and not (ListBox or Thumb)).ToList();
+        Assert.NotEmpty(controls);
+        Assert.All(controls, static control =>
+        {
+            Assert.NotEqual("", NameOf(control));
+            Assert.DoesNotContain("RegCompare.", NameOf(control));
+        });
+
+        static List<string> RowsOf(ListBox list) => list.GetVisualDescendants().OfType<ListBoxItem>().Select(NameOf).ToList();
+        Assert.Equal(["HKEY_LOCAL_MACHINE", "SOFTWARE", "Contoso", "Browser, different", "Extra, added"], RowsOf(TreeOf(window, column)));
+        Assert.Equal(["(Default), SZ, w, different", "HomepageLocation, SZ, https://example.com, different"], RowsOf(GridOf(window, column)));
+        window.Close();
+    });
+
+    // The keyboard finds a file in the Reference list by its first letters.
+    [Fact]
+    public Task TypingInTheReferenceList_FindsAFile() => Run(async () =>
+    {
+        var (vm, window) = Open(_baseline, _ws1, _ws2);
+        window.GetVisualDescendants().OfType<ComboBox>().Single().Focus();
+        Pump(window);
+        window.KeyTextInput("ws2");
+        await Idle(vm, window);
+        Assert.Equal("ws2.reg", vm.ReferenceFile!.ToString());
+        window.Close();
+    });
+
+    // A search column past the edge of the window is scrolled to. One that fits moves nothing, and nothing moves
+    // later either, when the columns come to overflow.
+    [Fact]
+    public Task SearchColumn_IsScrolledTo_WhenItDoesNotFit() => Run(async () =>
+    {
+        var (vm, window) = Open(_baseline, _ws1);
+        await Compare(vm, window);
+        var scroller = window.FindControl<ScrollViewer>("ColumnsScroller")!;
+        vm.SearchTerm = "contoso";
+
+        await vm.AddSearchColumnCommand.ExecuteAsync(null);
+        await Idle(vm, window);
+        Assert.Equal((0, 0), (scroller.ScrollBarMaximum.X, scroller.Offset.X));
+
+        window.Width = 900;
+        Pump(window);
+        Assert.True(scroller.ScrollBarMaximum.X > 0);
+        Assert.Equal(0, scroller.Offset.X);
+
+        await vm.AddSearchColumnCommand.ExecuteAsync(null);
+        await Idle(vm, window);
+        Assert.Equal(scroller.ScrollBarMaximum.X, scroller.Offset.X);
+        window.Close();
+    });
+
+    // The search box shows that it has the focus: its border is thicker then.
+    [Fact]
+    public Task SearchBox_ShowsItsFocus() => Run(() =>
+    {
+        var (_, window) = Open();
+        var box = window.GetVisualDescendants().OfType<TextBox>().Single(static box => AutomationProperties.GetName(box) == "Search");
+        var border = box.GetVisualDescendants().OfType<Border>().Single(static part => part.Name == "PART_BorderElement");
+        var before = border.BorderThickness.Left;
+        box.Focus();
+        Pump(window);
+        Assert.True(border.BorderThickness.Left > before);
+        window.Close();
+        return Task.CompletedTask;
+    });
+
+    // Three files fit in the list, whatever the scale of the screen: its scroll bar comes with the fourth.
+    [Theory]
+    [InlineData(1)]
+    [InlineData(1.25)]
+    [InlineData(1.5)]
+    [InlineData(1.75)]
+    [InlineData(2)]
+    public Task ThreeFiles_FitInTheList(double scale) => Run(async () =>
+    {
+        var (vm, window) = Open(_baseline, _ws1, _ws2);
+        window.SetRenderScaling(scale);
+        await Idle(vm, window);
+        var list = window.GetVisualDescendants().OfType<ItemsControl>().First(list => list.ItemsSource == vm.LoadedFiles).FindAncestorOfType<ScrollViewer>()!;
+        Assert.True(list.Extent.Height <= list.Viewport.Height, $"{list.Extent.Height} in {list.Viewport.Height}");
         window.Close();
     });
 }

@@ -1,64 +1,23 @@
-// Tree node for the search-results column. Two kinds: file roots and matching-key children.
-
-using System.Collections.Generic;
-using System.Collections.ObjectModel;
-using Avalonia;
-using CommunityToolkit.Mvvm.ComponentModel;
+using RegCompare.Models;
 
 namespace RegCompare.ViewModels;
 
-/// <summary>
-/// Node inside a search-result column tree. File roots group their matching key nodes.
-/// </summary>
-public sealed partial class SearchResultNodeViewModel(string displayText, bool isFileRoot) : ObservableObject, ITreeRow<SearchResultNodeViewModel>
+/// <summary>A file with results, the keys found in it below; or the only row of a search that found nothing.</summary>
+public sealed class SearchResultNodeViewModel(string text) : TreeNodeViewModel<SearchResultNodeViewModel>
 {
-    public string DisplayText { get; } = displayText;
+    public override string Text { get; } = text;
 
-    /// <summary>Tooltip: the full path of a file group's file.</summary>
-    public string? ToolTip { get; init; }
+    /// <summary>The file, for its own row and for the keys found in it; null when nothing was found.</summary>
+    public RegFile? File { get; init; }
 
-    /// <summary>True when this node is a file group; false when it is a single matching key.</summary>
-    public bool IsFileRoot { get; } = isFileRoot;
+    /// <summary>The path of the key; null for the row of a file.</summary>
+    public string? KeyPath { get; init; }
 
-    public ObservableCollection<SearchResultNodeViewModel> Children { get; } = [];
+    /// <summary>The names of the values that match; none when only the path of the key does.</summary>
+    public IReadOnlyList<string> Values { get; init; } = [];
 
-    IList<SearchResultNodeViewModel> ITreeRow<SearchResultNodeViewModel>.Children => Children;
+    public bool IsFile => File is not null && KeyPath is null;
 
-    public bool HasChildren => Children.Count > 0;
-
-    [ObservableProperty]
-    private bool _isExpanded = true;
-
-    partial void OnIsExpandedChanged(bool value) => Owner?.OnExpandedChanged(this);
-
-    /// <summary>Depth in the tree (0 for a file group): the row's indentation.</summary>
-    public int Depth
-    {
-        get;
-        set
-        {
-            if (field == value) return;
-            field = value;
-            OnPropertyChanged(nameof(Indent));
-        }
-    }
-
-    /// <summary>Left margin of the row: one step per level.</summary>
-    public Thickness Indent => new(Depth * 16, 0, 0, 0);
-
-    public SearchResultNodeViewModel? Parent { get; set; }
-
-    public TreeRows<SearchResultNodeViewModel>? Owner { get; set; }
-
-    /// <summary>Index of the file this node belongs to (file root or key match).</summary>
-    public int FileIndex { get; init; } = -1;
-
-    /// <summary>Full key path for key-match nodes; empty for file roots.</summary>
-    public string KeyPath { get; init; } = "";
-
-    /// <summary>Names of the values that matched the search term (used to filter the values grid).</summary>
-    public IReadOnlyList<string> MatchedValueNames { get; init; } = [];
-
-    /// <summary>True when the key path itself matched (vs. a value-only match).</summary>
-    public bool KeyMatched { get; init; }
+    /// <summary>The full path of the key, or of the file on its row: for the tooltip and Copy Full Path.</summary>
+    public string? Path => KeyPath ?? File?.Path;
 }

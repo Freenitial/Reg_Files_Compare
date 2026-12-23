@@ -2,109 +2,71 @@
 
   <PropertyGroup>
     <OutputType>WinExe</OutputType>
-    <!-- Windows TFM is required by the Win32 P/Invokes (Dwm/SetWindowPos/RedrawWindow/SendMessage)
-         and by the static Skia link recipe. -->
     <TargetFramework>net11.0-windows10.0.17763.0</TargetFramework>
     <RuntimeIdentifier>win-x64</RuntimeIdentifier>
-    <RuntimeIdentifiers>win-x64</RuntimeIdentifiers>
-    <Platforms>AnyCPU;x64</Platforms>
-    <SupportedOSPlatformVersion>10.0.17763.0</SupportedOSPlatformVersion>
-
     <AssemblyName>Reg_Files_Compare</AssemblyName>
+
+    <!-- What Windows shows of the exe. -->
     <AssemblyTitle>REG Files Compare</AssemblyTitle>
     <Product>REG Files Compare</Product>
-    <Version>1.0.2</Version>
+    <Version>1.0.3</Version>
     <IncludeSourceRevisionInInformationalVersion>false</IncludeSourceRevisionInInformationalVersion>
-
+    <ApplicationIcon>Assets/logo.ico</ApplicationIcon>
     <ApplicationManifest>app.manifest</ApplicationManifest>
-    <ApplicationIcon>Assets\logo.ico</ApplicationIcon>
-    <BuiltInComInteropSupport>true</BuiltInComInteropSupport>
+
+    <!-- For the text of the files being read (Services/RegText.cs) and the Windows calls. -->
+    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
+    <!-- No garbage collection in the background: far fewer take place then while a large export is read. -->
+    <ConcurrentGarbageCollection>false</ConcurrentGarbageCollection>
     <AvaloniaUseCompiledBindingsByDefault>true</AvaloniaUseCompiledBindingsByDefault>
-    <EnableWindowsTargeting>true</EnableWindowsTargeting>
-
-    <UseWindowsForms>false</UseWindowsForms>
-    <UseWPF>false</UseWPF>
-
-    <NoWarn>$(NoWarn);NETSDK1206</NoWarn>
-
+    <!-- What Native AOT could not run is an error in every build, not at the publish only. -->
     <IsAotCompatible>true</IsAotCompatible>
-    <EnableTrimAnalyzer>true</EnableTrimAnalyzer>
   </PropertyGroup>
 
   <PropertyGroup Condition="'$(Configuration)' == 'Release'">
     <PublishAot>true</PublishAot>
-    <PublishTrimmed>true</PublishTrimmed>
-    <TrimMode>full</TrimMode>
-    <!-- Skia/HarfBuzz statically linked rely on ICU for text shaping - InvariantGlobalization off. -->
-    <InvariantGlobalization>false</InvariantGlobalization>
-    <StripSymbols>true</StripSymbols>
-    <DebugType>none</DebugType>
-    <DebugSymbols>false</DebugSymbols>
     <OptimizationPreference>Size</OptimizationPreference>
-    <IlcOptimizationPreference>Size</IlcOptimizationPreference>
-    <IlcGenerateStackTraceData>false</IlcGenerateStackTraceData>
-
-    <!-- True single-file static link: roll Skia/HarfBuzz .lib into the .exe via link.exe. -->
-    <BuiltInComInteropSupport>false</BuiltInComInteropSupport>
-    <StaticExecutable>true</StaticExecutable>
+    <!-- Stack traces without the names of methods: nobody reads them in a released exe, which is smaller. -->
+    <StackTraceSupport>false</StackTraceSupport>
+    <DebugType>none</DebugType>
   </PropertyGroup>
 
-  <!-- Static linking of Skia + HarfBuzz: tell the AOT compiler to emit direct calls instead
-       of DllImport lookups (DirectPInvoke), and feed the linker the system .lib files Skia
-       depends on (GDI / User32 / OLE / Uniscribe / fontsub). /LTCG up-front avoids a linker
-       restart since libHarfBuzzSharp objects are /GL-compiled. -->
-  <ItemGroup Condition="'$(PublishAot)' == 'true' AND '$(RuntimeIdentifier)' == 'win-x64'">
-    <DirectPInvoke Include="libHarfBuzzSharp" />
-    <DirectPInvoke Include="libSkiaSharp" />
-    <LinkerArg Include="Gdi32.lib;User32.lib" />
-    <LinkerArg Include="Ole32.lib" />
-    <LinkerArg Include="fontsub.lib;USP10.lib" />
-    <LinkerArg Include="/LTCG" />
+  <!-- Skia and HarfBuzz are linked into the exe: 2ndLAB.SkiaSharp.Static brings them as static libraries.
+       They are called directly, not through a DLL (DirectPInvoke), and need these libraries of Windows.
+       /LTCG, which HarfBuzz was compiled for, spares the linker from starting over. -->
+  <ItemGroup Condition="'$(PublishAot)' == 'true'">
+    <DirectPInvoke Include="libHarfBuzzSharp;libSkiaSharp" />
+    <LinkerArg Include="Gdi32.lib;User32.lib;Ole32.lib;fontsub.lib;USP10.lib;/LTCG" />
   </ItemGroup>
 
   <ItemGroup>
     <PackageReference Include="Avalonia" />
     <PackageReference Include="Avalonia.Desktop" />
     <PackageReference Include="Avalonia.Themes.Fluent" />
-    <PackageReference Include="Avalonia.Fonts.Inter" />
-
-    <!-- Static .lib for Skia + HarfBuzz (no .dll at runtime). -->
     <PackageReference Include="2ndLAB.SkiaSharp.Static" />
-
     <PackageReference Include="CommunityToolkit.Mvvm" />
-    <PackageReference Include="Microsoft.Extensions.DependencyInjection" />
-    <PackageReference Include="Microsoft.Extensions.Logging" />
-    <PackageReference Include="Microsoft.Extensions.Logging.Console" />
   </ItemGroup>
 
   <ItemGroup>
-    <AvaloniaResource Include="Assets\**" />
-    <!-- The release-note logo lives under Assets but is not loaded at runtime. -->
-    <AvaloniaResource Remove="Assets\logo_64.png" />
-    <!-- The documentation, opened by the Help button and F1 (Services/HelpLauncher.cs). -->
-    <EmbeddedResource Include="docs\help.html" LogicalName="help.html" />
+    <!-- The font (Program.cs). The windows have the icon of the exe: Avalonia embeds it by itself. -->
+    <AvaloniaResource Include="Assets/*.ttf" />
+    <!-- The documentation (Services/HelpLauncher.cs). -->
+    <EmbeddedResource Include="docs/help.html" LogicalName="help.html" />
   </ItemGroup>
 
-  <!-- The unit-test project lives in Tests/ under this directory; keep its sources out of the
-       app's implicit compile glob so the app and tests build independently. -->
+  <!-- The tests are a project of their own, under this folder: their sources are not the application's. -->
   <ItemGroup>
-    <Compile Remove="Tests\**\*.cs" />
+    <Compile Remove="Tests/**/*.cs" />
+    <InternalsVisibleTo Include="RegCompare.Tests" />
   </ItemGroup>
 
-  <!-- Native NuGet packages ship link-time .lib + native .pdb + redundant dynamic .dll
-       fallbacks (libSkiaSharp.dll, libHarfBuzzSharp.dll). With static linking they are all
-       baked into the .exe; drop them from the publish folder so the output stays a true
-       single-file. ANGLE (av_libglesv2.dll) is also dropped: we render via the software
-       backend (Win32RenderingMode.Software in Program.cs). -->
-  <Target Name="StripRedundantNativeAssetsFromPublish" AfterTargets="Publish" Condition="'$(Configuration)' == 'Release'">
+  <!-- One file: the packages leave beside the exe their symbols, the static libraries linked into it, the
+       DLLs these replace, and ANGLE, which software rendering does without. -->
+  <Target Name="LeaveOnlyTheExe" AfterTargets="Publish" Condition="'$(PublishAot)' == 'true'">
     <ItemGroup>
-      <_NativeAssetToDelete Include="$(PublishDir)*.pdb" />
-      <_NativeAssetToDelete Include="$(PublishDir)*.lib" />
-      <_NativeAssetToDelete Include="$(PublishDir)libSkiaSharp.dll" />
-      <_NativeAssetToDelete Include="$(PublishDir)libHarfBuzzSharp.dll" />
-      <_NativeAssetToDelete Include="$(PublishDir)av_libglesv2.dll" />
+      <_Leftover Include="$(PublishDir)*.pdb;$(PublishDir)*.lib;$(PublishDir)libSkiaSharp.dll;$(PublishDir)libHarfBuzzSharp.dll;$(PublishDir)av_libglesv2.dll" />
     </ItemGroup>
-    <Delete Files="@(_NativeAssetToDelete)" />
+    <Delete Files="@(_Leftover)" />
   </Target>
 
 </Project>

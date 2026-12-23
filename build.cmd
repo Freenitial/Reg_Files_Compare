@@ -1,14 +1,13 @@
 @echo off
 rem Builds build\Reg_Files_Compare.exe (Native AOT, one file) and runs the unit tests.
-rem Needs the .NET 11 SDK (rc.2 or later) and Visual Studio 2022 or later (or its Build Tools) with the
+rem Needs the .NET 11 SDK and Visual Studio 2022 or later (or its Build Tools) with the
 rem "Desktop development with C++" workload, whose linker Native AOT uses (BUILD.md). Run it from a plain
 rem terminal: the Developer PowerShell garbles the accented profile path and dotnet then fails.
 setlocal EnableExtensions
 
 set "ROOT=%~dp0"
 set "OUT=%ROOT%build"
-set "ASSEMBLY=Reg_Files_Compare"
-set "EXE_NAME=%ASSEMBLY%.exe"
+set "EXE_NAME=Reg_Files_Compare.exe"
 set "PUBLISH=%OUT%\publish"
 set "EXE=%PUBLISH%\%EXE_NAME%"
 
@@ -21,15 +20,14 @@ if exist "%OUT%\%EXE_NAME%" (
 )
 
 where dotnet >nul 2>&1 || (
-    echo dotnet not found: install the .NET 11 SDK ^(rc.2 or later^).
+    echo dotnet not found: install the .NET 11 SDK.
     exit /b 1
 )
 
 rem The unit tests first: a build whose tests fail is not published.
 dotnet test "%ROOT%Tests\RegCompare.Tests.csproj" --nologo || exit /b 1
 
-rem Native AOT, one file (RegCompare.csproj). Directory.Build.props keeps UseOptimizedPublish false: the
-rem .NET 11 rc.2 SDK's optimized publish skips Avalonia's XAML compiler, and the exe then dies at start.
+rem Native AOT, one file (RegCompare.csproj).
 if exist "%PUBLISH%" rmdir /s /q "%PUBLISH%"
 dotnet publish "%ROOT%RegCompare.csproj" -c Release -r win-x64 -o "%PUBLISH%" --nologo || exit /b 1
 if not exist "%EXE%" (
@@ -44,10 +42,10 @@ dir /b "%PUBLISH%\*.dll" >nul 2>&1 && (
     exit /b 1
 )
 
-rem The compiled XAML must be in the exe: its avares:// address (UTF-16, searched without its last zero
-rem byte, which the size-optimized AOT image may pack) and the XAML compiler's populate methods.
-powershell -NoProfile -Command "$latin = [Text.Encoding]::GetEncoding(28591); $text = $latin.GetString([IO.File]::ReadAllBytes($env:EXE)); $address = [Text.Encoding]::Unicode.GetBytes('avares://' + $env:ASSEMBLY + '/App.axaml'); if ($text.IndexOf($latin.GetString($address, 0, $address.Length - 1), [StringComparison]::Ordinal) -lt 0 -or -not $text.Contains('XamlIlPopulate')) { exit 1 }" || (
-    echo "%EXE_NAME%" has no compiled XAML: its window would not start ^(UseOptimizedPublish in Directory.Build.props^).
+rem It must start: what Native AOT dropped by mistake, or XAML left uncompiled, only shows then. Its window is
+rem closed as soon as it has opened.
+powershell -NoProfile -Command "$app = Start-Process -FilePath $env:EXE -PassThru; for ($i = 0; $i -lt 150 -and -not $app.HasExited -and $app.MainWindowHandle -eq 0; $i++) { Start-Sleep -Milliseconds 100; $app.Refresh() }; $opened = -not $app.HasExited -and $app.MainWindowHandle -ne 0; if (-not $app.HasExited) { [void]$app.CloseMainWindow(); if (-not $app.WaitForExit(5000)) { $app.Kill() } }; if (-not $opened) { exit 1 }" || (
+    echo "%EXE_NAME%" does not start: its window did not open.
     exit /b 1
 )
 

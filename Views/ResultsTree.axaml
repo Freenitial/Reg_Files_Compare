@@ -1,0 +1,44 @@
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:vm="using:RegCompare.ViewModels"
+             x:Class="RegCompare.Views.ResultsTree"
+             x:DataType="vm:SearchColumnViewModel">
+
+    <!-- The results of a search column: files, and the keys found in them (see KeyTree). A path too long for the
+         column loses its start: its end is what tells one result from another. -->
+    <ListBox x:Name="Tree"
+             Classes="tree"
+             AutomationProperties.Name="Keys found"
+             ItemsSource="{Binding Rows}"
+             ScrollViewer.HorizontalScrollBarVisibility="Disabled">
+        <ListBox.ContextMenu>
+            <ContextMenu>
+                <MenuItem Header="Copy Full Path" InputGesture="Ctrl+C" Click="OnCopyPathClick"
+                          IsEnabled="{Binding #Tree.((vm:SearchResultNodeViewModel)SelectedItem).Path, Converter={x:Static ObjectConverters.IsNotNull}, FallbackValue=False}" />
+                <Separator />
+                <!-- For a key, not for the row of a file. -->
+                <MenuItem Header="Show in Registry Editor" Command="{Binding ShowInRegistryEditorCommand}"
+                          IsEnabled="{Binding #Tree.((vm:SearchResultNodeViewModel)SelectedItem).KeyPath, Converter={x:Static ObjectConverters.IsNotNull}, FallbackValue=False}" />
+            </ContextMenu>
+        </ListBox.ContextMenu>
+        <ListBox.ItemTemplate>
+            <DataTemplate x:DataType="vm:SearchResultNodeViewModel">
+                <Grid ColumnDefinitions="18,*"
+                      Margin="{Binding Indent}"
+                      Classes="diff"
+                      Classes.changed="{Binding IsFile}">
+                    <ToggleButton Classes="expander"
+                                  AutomationProperties.Name="Subkeys"
+                                  IsVisible="{Binding HasChildren}"
+                                  IsChecked="{Binding IsExpanded, Mode=TwoWay}" />
+                    <TextBlock Grid.Column="1"
+                               Text="{Binding Text}"
+                               TextTrimming="LeadingCharacterEllipsis"
+                               ToolTip.Tip="{Binding Path}"
+                               VerticalAlignment="Center" />
+                </Grid>
+            </DataTemplate>
+        </ListBox.ItemTemplate>
+    </ListBox>
+
+</UserControl>

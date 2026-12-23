@@ -1,23 +1,16 @@
-// Parser that turns a .reg file into the nested dictionary used by the diff engine.
-// Reads the file as Registry Editor does: the backslash line continuation of long hex values, strings
-// whose data holds line breaks, comments after the data, lines that are neither a key nor a value.
-
-using System;
-using System.Collections.Generic;
-using System.IO;
 using System.Text;
 using RegCompare.Models;
 
 namespace RegCompare.Services;
 
-/// <summary>
-/// Parses .reg files into <see cref="RegFile"/> instances.
-/// Stateless and AOT-safe: no reflection, no regex, no globalization-sensitive operations.
-/// </summary>
-public sealed class RegFileParser
+/// <summary>Reads .reg files as Registry Editor does. No file is refused: a line that cannot be read is skipped.</summary>
+public static class RegFileParser
 {
-    private const string Regedit4Header = "REGEDIT4";
+    internal const string Regedit4Header = "REGEDIT4";
     private const string Version5Header = "Windows Registry Editor";
+
+    /// <summary>Longer texts seldom come back: it is not worth looking for them.</summary>
+    private const int MaxShared = 40;
 
     /// <summary>
     /// Parse the .reg file at <paramref name="path"/>. Each value keeps its data as written (its raw
@@ -31,21 +24,35 @@ public sealed class RegFileParser
     /// <item>other data (dword:, hex…) ends at a <c>;</c> comment; a line ending with a backslash goes
     /// on with the next lines of hex data (blank and comment lines between them are skipped), joined;</item>
     /// <item><c>[key]</c> takes the text up to the <c>]</c> that ends the line or that a <c>;</c> comment
-    /// follows (a name may hold <c>]</c>; without such a one, up to the last), without trailing backslashes; a key whose name starts with a space (or "- ") is not a key, and the values below it
+    /// follows (a name may hold <c>]</c>; without such a one, up to the last), without trailing
+    /// backslashes; a key whose name starts with a space (or "- ") is not a key, and the values below it
     /// are dropped, as Registry Editor does;</item>
     /// <item>only lines starting with <c>"</c> or <c>@</c> are values: anything else is skipped.</item>
     /// </list>
-    /// A key or value met twice keeps the later data. The parser never rejects a file.
+    /// A key or value met twice keeps the later data.
     /// </summary>
-    public RegFile Parse(string path)
+    public static RegFile Parse(string path)
     {
         var info = new FileInfo(path);
-        var data = new Dictionary<string, Dictionary<string, string>>(StringComparer.OrdinalIgnoreCase);
+        using var file = new RegText(path);
+        var text = file.Span;
+        // With room for every key from the start: growing with them, the table of a large export would set off
+        // several collections of the whole memory.
+        var data = new Dictionary<string, Dictionary<string, string>>(text.Count("\n["), StringComparer.OrdinalIgnoreCase);
         Dictionary<string, string>? currentKey = null;
         bool? isRegedit4 = null;
         int lfEnds = 0, crlfEnds = 0;
 
-        var text = Decode(File.ReadAllBytes(path));
+        // The same names and short data come back all the time: each is kept once.
+        var known = new HashSet<string>(StringComparer.Ordinal);
+        var alike = known.GetAlternateLookup<ReadOnlySpan<char>>();
+        string Once(ReadOnlySpan<char> part)
+        {
+            if (part.Length > MaxShared) return part.ToString();
+            if (!alike.TryGetValue(part, out var same)) known.Add(same = part.ToString());
+            return same;
+        }
+
         var pos = 0;
         while (NextLine(text, ref pos, out var lineStart, out var lineEnd))
         {
@@ -53,7 +60,7 @@ public sealed class RegFileParser
             CountEnding(text, lineEnd, 1, ref lfEnds, ref crlfEnds);
             var lead = lineStart;
             while (lead < lineEnd && IsBlank(text[lead])) lead++;
-            var span = text.AsSpan(lead, lineEnd - lead).TrimEnd();
+            var span = text[lead..lineEnd].TrimEnd();
             if (span.IsEmpty) continue;
 
             // The first line is the header: "REGEDIT4" or "Windows Registry Editor Version 5.00".
@@ -77,7 +84,7 @@ public sealed class RegFileParser
             {
                 var close = IndexOfClosingQuote(span, 1);
                 if (close < 0) continue;
-                name = span[1..close].ToString();
+                name = Once(span[1..close]);
                 afterName = close + 1;
             }
             else
@@ -98,17 +105,17 @@ public sealed class RegFileParser
                 // A string, up to its closing quote: on this line, or lines below when its data holds
                 // line breaks (Registry Editor writes them as they are). Kept exactly as written.
                 var start = lead + valueStart;
-                var close = IndexOfClosingQuote(text.AsSpan(), start + 1);
+                var close = IndexOfClosingQuote(text, start + 1);
                 // Never closed, or closed by a quote that does not end its line (the next value's): a
                 // broken string, whose line alone is dropped.
                 if (close < 0 || (close >= lineEnd && !EndsItsLine(text, close + 1))) continue;
-                currentKey[name] = text[start..(close + 1)];
+                currentKey[name] = Once(text[start..(close + 1)]);
                 // A string that went on below: the lines it took are done. The end of its first line
                 // was data; its line ends after the closing quote.
                 if (close >= lineEnd)
                 {
                     CountEnding(text, lineEnd, -1, ref lfEnds, ref crlfEnds);
-                    var after = text.AsSpan(close).IndexOfAny('\r', '\n');
+                    var after = text[close..].IndexOfAny('\r', '\n');
                     if (after >= 0) CountEnding(text, close + after, 1, ref lfEnds, ref crlfEnds);
                     pos = EndOfLineAfter(text, close);
                 }
@@ -121,7 +128,7 @@ public sealed class RegFileParser
                 currentKey[name] = ReadContinuation(text, ref pos, value[..^1].TrimEnd());
                 continue;
             }
-            currentKey[name] = value.ToString();
+            currentKey[name] = Once(value);
         }
 
         return new RegFile
@@ -181,7 +188,7 @@ public sealed class RegFileParser
     }
 
     /// <summary>Count (or, with a <paramref name="delta"/> of -1, take back) the line ending at <paramref name="end"/>.</summary>
-    private static void CountEnding(string text, int end, int delta, ref int lf, ref int crlf)
+    private static void CountEnding(ReadOnlySpan<char> text, int end, int delta, ref int lf, ref int crlf)
     {
         if (end >= text.Length) return;
         if (text[end] == '\n') lf += delta;
@@ -189,7 +196,7 @@ public sealed class RegFileParser
     }
 
     /// <summary>True when only blanks, or a <c>;</c> comment, follow <paramref name="index"/> on its line.</summary>
-    private static bool EndsItsLine(string text, int index)
+    private static bool EndsItsLine(ReadOnlySpan<char> text, int index)
     {
         while (index < text.Length && IsBlank(text[index])) index++;
         return index >= text.Length || text[index] is '\r' or '\n' or ';';
@@ -200,7 +207,7 @@ public sealed class RegFileParser
     /// ending with a backslash goes on again). Blank and comment lines between them are skipped; a line
     /// that is not hex data ends the value and is read again as a line of its own.
     /// </summary>
-    private static string ReadContinuation(string text, ref int pos, ReadOnlySpan<char> head)
+    private static string ReadContinuation(ReadOnlySpan<char> text, ref int pos, ReadOnlySpan<char> head)
     {
         var value = new StringBuilder();
         value.Append(head);
@@ -208,7 +215,7 @@ public sealed class RegFileParser
         {
             var before = pos;
             if (!NextLine(text, ref pos, out var lineStart, out var lineEnd)) break;
-            var line = text.AsSpan(lineStart, lineEnd - lineStart).Trim();
+            var line = text[lineStart..lineEnd].Trim();
             if (line.IsEmpty || line[0] == ';') continue;
 
             var piece = CutComment(line).TrimEnd();
@@ -249,12 +256,12 @@ public sealed class RegFileParser
     /// The next line of <paramref name="text"/> from <paramref name="pos"/>: its bounds (without its
     /// end, which is \r\n, \n or \r), and <paramref name="pos"/> moved past it. False at the end.
     /// </summary>
-    private static bool NextLine(string text, ref int pos, out int start, out int end)
+    private static bool NextLine(ReadOnlySpan<char> text, ref int pos, out int start, out int end)
     {
         start = pos;
         end = pos;
         if (pos >= text.Length) return false;
-        var next = text.AsSpan(pos).IndexOfAny('\r', '\n');
+        var next = text[pos..].IndexOfAny('\r', '\n');
         if (next < 0)
         {
             end = text.Length;
@@ -267,9 +274,9 @@ public sealed class RegFileParser
     }
 
     /// <summary>The position after the end of the line holding <paramref name="index"/>.</summary>
-    private static int EndOfLineAfter(string text, int index)
+    private static int EndOfLineAfter(ReadOnlySpan<char> text, int index)
     {
-        var next = text.AsSpan(index).IndexOfAny('\r', '\n');
+        var next = text[index..].IndexOfAny('\r', '\n');
         if (next < 0) return text.Length;
         var end = index + next;
         return end + (text[end] == '\r' && end + 1 < text.Length && text[end + 1] == '\n' ? 2 : 1);
@@ -281,61 +288,13 @@ public sealed class RegFileParser
     /// </summary>
     public static bool HasRegHeader(string path)
     {
-        var buffer = new byte[4096];
-        int read;
-        using (var stream = File.OpenRead(path))
-            read = stream.ReadAtLeast(buffer, buffer.Length, throwOnEndOfStream: false);
+        var start = new byte[4096];
+        using var stream = File.OpenRead(path);
+        var read = stream.ReadAtLeast(start, start.Length, throwOnEndOfStream: false);
 
-        var text = Decode(buffer.AsSpan(0, read).ToArray(), partial: true).AsSpan().TrimStart();
+        var text = RegText.Decode(start[..read], partial: true).AsSpan().TrimStart();
         return text.StartsWith(Version5Header, StringComparison.OrdinalIgnoreCase)
             || text.StartsWith(Regedit4Header, StringComparison.OrdinalIgnoreCase);
-    }
-
-    /// <summary>
-    /// Decode the file's bytes: byte-order mark when present; otherwise NUL bytes near the start
-    /// indicate UTF-16LE (regedit v5 exports without BOM); otherwise a <c>REGEDIT4</c> file is ANSI
-    /// (the system code page, as Registry Editor writes it), and anything else strict UTF-8 with
-    /// the ANSI code page as fallback. <paramref name="partial"/>: the bytes are only the start of
-    /// the file (a multi-byte character may be cut at the end).
-    /// </summary>
-    private static string Decode(byte[] bytes, bool partial = false)
-    {
-        if (bytes.Length >= 2 && bytes[0] == 0xFF && bytes[1] == 0xFE)
-            return Encoding.Unicode.GetString(bytes, 2, bytes.Length - 2);
-        if (bytes.Length >= 2 && bytes[0] == 0xFE && bytes[1] == 0xFF)
-            return Encoding.BigEndianUnicode.GetString(bytes, 2, bytes.Length - 2);
-        if (bytes.Length >= 3 && bytes[0] == 0xEF && bytes[1] == 0xBB && bytes[2] == 0xBF)
-            return Encoding.UTF8.GetString(bytes, 3, bytes.Length - 3);
-
-        var probe = Math.Min(bytes.Length, 512);
-        for (var i = 0; i < probe; i++)
-        {
-            if (bytes[i] == 0) return Encoding.Unicode.GetString(bytes);
-        }
-
-        if (StartsWithAscii(bytes, Regedit4Header)) return AnsiEncoding.Current.GetString(bytes);
-
-        try
-        {
-            return new UTF8Encoding(false, throwOnInvalidBytes: !partial).GetString(bytes);
-        }
-        catch (DecoderFallbackException)
-        {
-            return AnsiEncoding.Current.GetString(bytes);
-        }
-    }
-
-    /// <summary>True when the bytes start (after blank lines and spaces) with the ASCII text <paramref name="prefix"/>, in any case.</summary>
-    private static bool StartsWithAscii(byte[] bytes, string prefix)
-    {
-        var i = 0;
-        while (i < bytes.Length && bytes[i] is (byte)' ' or (byte)'\t' or (byte)'\r' or (byte)'\n') i++;
-        if (bytes.Length - i < prefix.Length) return false;
-        for (var j = 0; j < prefix.Length; j++)
-        {
-            if (char.ToUpperInvariant((char)bytes[i + j]) != char.ToUpperInvariant(prefix[j])) return false;
-        }
-        return true;
     }
 
     /// <summary>

@@ -1,6 +1,3 @@
-using System.Collections.Generic;
-using System.IO;
-using System.Linq;
 using System.Security.AccessControl;
 using System.Security.Principal;
 using System.Text;
@@ -33,7 +30,7 @@ public class DragDropServiceTests
             File.WriteAllText(plain, "hello");
             try
             {
-                var found = new DragDropService().ResolveDroppedPaths([dir, noExtension, plain, Path.Combine(dir, "missing.reg")]);
+                var found = DragDropService.ResolveDroppedPaths([dir, noExtension, plain, Path.Combine(dir, "missing.reg")]);
                 Assert.Equal(new[] { a, b, noExtension }.Order(), found.Order());
             }
             finally { Directory.Delete(loose, recursive: true); }
@@ -55,7 +52,7 @@ public class DragDropServiceTests
         try
         {
             var unreadable = new List<string>();
-            var found = new DragDropService().ResolveDroppedPaths([dir.FullName], unreadable);
+            var found = DragDropService.ResolveDroppedPaths([dir.FullName], unreadable);
             Assert.Empty(found);
             Assert.Single(unreadable);
             Assert.StartsWith(dir.FullName, unreadable[0], System.StringComparison.OrdinalIgnoreCase);
@@ -87,7 +84,7 @@ public class DragDropServiceTests
         try
         {
             var unreadable = new List<string>();
-            var found = new DragDropService().ResolveDroppedPaths([dir], unreadable);
+            var found = DragDropService.ResolveDroppedPaths([dir], unreadable);
             Assert.Equal([visible], found);
             Assert.Empty(unreadable);
         }
@@ -119,7 +116,7 @@ public class DragDropServiceTests
                 Assert.True(Directory.Exists(link), "the junction could not be made");
             }
 
-            var found = new DragDropService().ResolveDroppedPaths([dir, a]);
+            var found = DragDropService.ResolveDroppedPaths([dir, a]);
             Assert.Equal([a], found);
         }
         finally
@@ -142,7 +139,7 @@ public class DragDropServiceTests
             File.WriteAllText(a, "Windows Registry Editor Version 5.00\r\n");
             var missing = Path.Combine(dir, "typo.reg");
             var unreadable = new List<string>();
-            Assert.Equal([a], new DragDropService().ResolveDroppedPaths([a, missing], unreadable));
+            Assert.Equal([a], DragDropService.ResolveDroppedPaths([a, missing], unreadable));
             Assert.Equal([$"{missing} (not found)"], unreadable);
         }
         finally { Directory.Delete(dir, recursive: true); }

@@ -1,8 +1,3 @@
-// Text put on the clipboard by the values grids' Copy commands.
-
-using System.Collections.Generic;
-using System.Linq;
-using System.Text;
 using RegCompare.ViewModels;
 
 namespace RegCompare.Services;
@@ -28,11 +23,6 @@ public static class ValueRowsText
     private static string List(IReadOnlyList<string> items) => items.Count == 1 ? items[0] : string.Join('\n', items.Select(Field));
 
     /// <summary>A spreadsheet field: in double quotes (its own doubled) when it holds a tab, a line break or a quote.</summary>
-    private static string Field(string text)
-    {
-        if (text.IndexOfAny(['\t', '\n', '\r', '"']) < 0) return text;
-        var sb = new StringBuilder(text.Length + 2);
-        sb.Append('"').Append(text.Replace("\"", "\"\"")).Append('"');
-        return sb.ToString();
-    }
+    private static string Field(string text) =>
+        text.AsSpan().IndexOfAny("\t\n\r\"") < 0 ? text : $"\"{text.Replace("\"", "\"\"")}\"";
 }

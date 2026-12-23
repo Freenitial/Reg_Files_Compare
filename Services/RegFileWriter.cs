@@ -1,9 +1,4 @@
-// Generates the textual content of a .reg file from a partial selection inside a parsed RegFile.
-// Used by the "Export..." context menu items in both the keys tree and the values grid.
-
-using System;
-using System.Collections.Generic;
-using System.Linq;
+using System.Runtime.InteropServices;
 using System.Text;
 using RegCompare.Models;
 
@@ -31,14 +26,15 @@ public static class RegFileWriter
     /// <summary>
     /// The bytes of an export of <paramref name="file"/>: UTF-16LE with its byte-order mark, as Registry
     /// Editor writes version 5 files; for a REGEDIT4 file, the ANSI code page without any mark (Registry
-    /// Editor reads REGEDIT4 files as ANSI). A character that code page cannot write throws an
-    /// <see cref="EncoderFallbackException"/> rather than being replaced by a look-alike.
+    /// Editor reads REGEDIT4 files as ANSI). A character that this code page does not have throws, rather
+    /// than being replaced by a look-alike.
     /// </summary>
     public static byte[] Encode(RegFile file, string content)
     {
-        if (!file.IsRegedit4) return [.. Encoding.Unicode.Preamble, .. Encoding.Unicode.GetBytes(content)];
-        var ansi = Encoding.GetEncoding(AnsiEncoding.Current.CodePage, EncoderFallback.ExceptionFallback, DecoderFallback.ReplacementFallback);
-        return ansi.GetBytes(content);
+        if (!file.IsRegedit4) return [.. Encoding.Unicode.Preamble, .. MemoryMarshal.AsBytes(content.AsSpan())];
+        return AnsiText.TryEncode(content, out var bytes, out var missing)
+            ? bytes
+            : throw new EncoderFallbackException($"{file.FileName} is a REGEDIT4 file, and its ANSI code page cannot write '{missing}'");
     }
 
     /// <summary>

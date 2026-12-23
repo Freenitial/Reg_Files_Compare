@@ -7,14 +7,12 @@ namespace RegCompare.Tests;
 
 public class ValueRowsTextTests
 {
-    private static ValueRowViewModel Row(string name, string type, string data) => new()
-    {
-        Name = name,
-        Type = type,
-        DisplayValue = data,
-        Status = DiffStatus.Identical,
-        IsChange = false,
-    };
+    private static readonly RegFile File = new() { Path = "", FileName = "", Modified = default, SizeBytes = 0, Data = [] };
+
+    /// <summary>A row with that data, of the type its .reg spelling says.</summary>
+    private static ValueRowViewModel Row(string name, string raw) => new(name, raw, File);
+
+    private const string AbCd = "hex(7):61,00,62,00,00,00,63,00,64,00,00,00,00,00";
 
     // One line per row, tab-separated; a field with a line break, a tab or a quote stays in one
     // spreadsheet cell: in double quotes, its own doubled.
@@ -23,9 +21,9 @@ public class ValueRowsTextTests
     {
         var text = ValueRowsText.Rows(
         [
-            Row("", "SZ", "plain"),
-            Row("Multi", "MULTI_SZ", "ab\ncd"),
-            Row("Say", "SZ", "a \"word\""),
+            Row("", "\"plain\""),
+            Row("Multi", AbCd),
+            Row("Say", "\"a \\\"word\\\"\""),
         ]);
 
         Assert.Equal("(Default)\tSZ\tplain\nMulti\tMULTI_SZ\t\"ab\ncd\"\nSay\tSZ\t\"a \"\"word\"\"\"", text);
@@ -39,15 +37,15 @@ public class ValueRowsTextTests
     [InlineData("say \\\"hi\\\"", "say \"hi\"")]
     public void DisplayName_IsTheNameAsRegistryEditorShowsIt(string name, string shown)
     {
-        Assert.Equal(shown, ValueRowViewModel.DisplayNameOf(name));
+        Assert.Equal(shown, RegTypeFormatter.GetDisplayName(name));
     }
 
     // A single name or datum is copied as it is; several, one per line, quoted when needed.
     [Fact]
     public void NamesAndData_OneValueAsItIs_SeveralQuotedWhenNeeded()
     {
-        Assert.Equal("ab\ncd", ValueRowsText.Data([Row("Multi", "MULTI_SZ", "ab\ncd")]));
-        Assert.Equal("x\n\"ab\ncd\"", ValueRowsText.Data([Row("A", "SZ", "x"), Row("Multi", "MULTI_SZ", "ab\ncd")]));
-        Assert.Equal("(Default)\nA", ValueRowsText.Names([Row("", "SZ", "x"), Row("A", "SZ", "y")]));
+        Assert.Equal("ab\ncd", ValueRowsText.Data([Row("Multi", AbCd)]));
+        Assert.Equal("x\n\"ab\ncd\"", ValueRowsText.Data([Row("A", "\"x\""), Row("Multi", AbCd)]));
+        Assert.Equal("(Default)\nA", ValueRowsText.Names([Row("", "\"x\""), Row("A", "\"y\"")]));
     }
 }

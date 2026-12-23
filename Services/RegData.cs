@@ -1,6 +1,3 @@
-// Whether two raw .reg values hold the same data, however each file writes it.
-
-using System;
 using System.Globalization;
 using System.Text;
 
@@ -54,7 +51,7 @@ public static class RegData
                 // Text: ANSI bytes in a REGEDIT4 file, UTF-16LE in a version 5 one, compared as UTF-16
                 // bytes (decoding them would make every unpaired surrogate the same U+FFFD).
                 if (!regedit4 && bytes.Length % 2 != 0) break;
-                var utf16 = regedit4 ? Encoding.Unicode.GetBytes(AnsiEncoding.Current.GetString(bytes)) : bytes;
+                var utf16 = regedit4 ? Encoding.Unicode.GetBytes(AnsiText.Decode(bytes)) : bytes;
                 return (type == 2 ? "expand:" : "multi:") + Convert.ToHexStringLower(utf16);
             case 4 when bytes.Length == 4:
                 return "dword:" + BitConverter.ToUInt32(bytes).ToString("x8", CultureInfo.InvariantCulture);
@@ -106,25 +103,28 @@ public static class RegData
         return false;
     }
 
-    /// <summary>The bytes of a comma-separated hex list (blanks ignored), or null when one is not a byte.</summary>
+    /// <summary>
+    /// The bytes of a comma-separated hex list, blanks aside, or null when an item is not a byte. A comma
+    /// may end the list (some tools write one).
+    /// </summary>
     private static byte[]? ParseBytes(ReadOnlySpan<char> list)
     {
-        var clean = new StringBuilder(list.Length);
+        var bytes = new byte[list.Count(',') + 1];
+        int count = 0, digits = 0, value = 0;
         foreach (var c in list)
         {
-            if (c is not (' ' or '\t' or '\r' or '\n')) clean.Append(c);
+            if (c is ' ' or '\t' or '\r' or '\n') continue;
+            if (c == ',')
+            {
+                if (digits == 0) return null;
+                bytes[count++] = (byte)value;
+                digits = value = 0;
+                continue;
+            }
+            if (!char.IsAsciiHexDigit(c) || ++digits > 2) return null;
+            value = value * 16 + (char.IsAsciiDigit(c) ? c - '0' : (c | 0x20) - 'a' + 10);
         }
-        if (clean.Length == 0) return [];
-        var parts = clean.ToString().Split(',');
-        // A list ending with a comma (some tools write one): no byte after it.
-        if (parts.Length > 1 && parts[^1].Length == 0) parts = parts[..^1];
-        var bytes = new byte[parts.Length];
-        for (var i = 0; i < parts.Length; i++)
-        {
-            if (parts[i].Length is 0 or > 2
-                || !byte.TryParse(parts[i], NumberStyles.AllowHexSpecifier, CultureInfo.InvariantCulture, out bytes[i]))
-                return null;
-        }
-        return bytes;
+        if (digits > 0) bytes[count++] = (byte)value;
+        return count == bytes.Length ? bytes : bytes[..count];
     }
 }

@@ -1,5 +1,3 @@
-// Standard Windows registry value types as serialized in .reg files.
-
 namespace RegCompare.Models;
 
 /// <summary>

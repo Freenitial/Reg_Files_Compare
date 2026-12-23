@@ -1,29 +1,22 @@
 <Styles xmlns="https://github.com/avaloniaui"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
 
-    <!--
-        Compact control styling: small fonts and tight padding layered on top of FluentTheme.
-    -->
+    <!-- The controls of the Fluent theme, compact: small texts, tight padding, square corners. -->
 
     <Styles.Resources>
-        <x:Double x:Key="CheckBoxMinHeight">20</x:Double>
-
-        <!-- Fixed-thickness scroll bars: override the Fluent compact-state scale transforms
-             (scaleX(0.125) / scaleY(0.125)) with identity so the thumb stays at full thickness. -->
+        <!-- Scroll bars of a fixed thickness: Fluent shrinks their thumb while the pointer is away. -->
         <x:Double x:Key="ScrollBarSize">14</x:Double>
         <TransformOperations x:Key="VerticalSmallScrollThumbScaleTransform">none</TransformOperations>
         <TransformOperations x:Key="HorizontalSmallScrollThumbScaleTransform">none</TransformOperations>
     </Styles.Resources>
 
-    <!-- Default text -->
     <Style Selector="TextBlock">
         <Setter Property="Foreground" Value="{DynamicResource RegForeground}" />
     </Style>
 
-    <!-- Standard buttons: flat, dark, properly centered -->
+    <!-- ============== Buttons ============== -->
     <Style Selector="Button">
         <Setter Property="MinHeight" Value="22" />
-        <Setter Property="MinWidth" Value="0" />
         <Setter Property="Padding" Value="8,2" />
         <Setter Property="Background" Value="{DynamicResource RegButtonBg}" />
         <Setter Property="Foreground" Value="{DynamicResource RegForeground}" />
@@ -34,19 +27,16 @@
         <Setter Property="VerticalContentAlignment" Value="Center" />
         <Setter Property="FontSize" Value="12" />
     </Style>
-
     <Style Selector="Button:pointerover /template/ ContentPresenter#PART_ContentPresenter">
         <Setter Property="Background" Value="{DynamicResource RegButtonHover}" />
         <Setter Property="BorderBrush" Value="{DynamicResource RegBorder}" />
         <Setter Property="TextElement.Foreground" Value="{DynamicResource RegForeground}" />
     </Style>
-
     <Style Selector="Button:pressed /template/ ContentPresenter#PART_ContentPresenter">
         <Setter Property="Background" Value="{DynamicResource RegSelectionBg}" />
         <Setter Property="BorderBrush" Value="{DynamicResource RegBorder}" />
         <Setter Property="TextElement.Foreground" Value="{DynamicResource RegForeground}" />
     </Style>
-
     <Style Selector="Button:disabled /template/ ContentPresenter#PART_ContentPresenter">
         <Setter Property="Background" Value="{DynamicResource RegButtonBg}" />
         <Setter Property="BorderBrush" Value="{DynamicResource RegBorder}" />
@@ -54,7 +44,7 @@
         <Setter Property="Opacity" Value="0.55" />
     </Style>
 
-    <!-- Per-column close (X) button -->
+    <!-- The X of a file and of a column -->
     <Style Selector="Button.close">
         <Setter Property="MinHeight" Value="0" />
         <Setter Property="Width" Value="22" />
@@ -63,31 +53,57 @@
         <Setter Property="FontSize" Value="11" />
         <Setter Property="Background" Value="Transparent" />
         <Setter Property="BorderThickness" Value="0" />
-        <Setter Property="HorizontalContentAlignment" Value="Center" />
-        <Setter Property="VerticalContentAlignment" Value="Center" />
     </Style>
 
-    <Style Selector="Button.close:pointerover /template/ ContentPresenter#PART_ContentPresenter">
-        <Setter Property="Background" Value="{DynamicResource RegButtonHover}" />
-    </Style>
-
-    <!-- CheckBox: compact, indicator 14x14 centered -->
+    <!-- ============== Check boxes ==============
+         A template of their own, in the colors of Fluent, for a box of 14 px: Fluent's has 20, the height of a
+         row of the file list, where the boxes would touch. -->
     <Style Selector="CheckBox">
-        <Setter Property="VerticalAlignment" Value="Center" />
-        <Setter Property="Foreground" Value="{DynamicResource RegForeground}" />
         <Setter Property="MinHeight" Value="20" />
-        <Setter Property="Padding" Value="2,0,0,0" />
         <Setter Property="FontSize" Value="12" />
+        <Setter Property="Template">
+            <ControlTemplate TargetType="CheckBox">
+                <Grid Background="Transparent" ColumnDefinitions="Auto,Auto">
+                    <Border x:Name="Box"
+                            Width="14" Height="14"
+                            BorderBrush="{DynamicResource CheckBoxCheckBackgroundStrokeUnchecked}"
+                            BorderThickness="1"
+                            CornerRadius="3"
+                            VerticalAlignment="Center">
+                        <Path x:Name="Tick"
+                              Data="M 2,6 L 5,9 L 10,3.5"
+                              Stroke="{DynamicResource CheckBoxCheckGlyphForegroundChecked}"
+                              StrokeThickness="1.5"
+                              StrokeLineCap="Round"
+                              StrokeJoin="Round"
+                              IsVisible="False" />
+                    </Border>
+                    <ContentPresenter x:Name="PART_ContentPresenter"
+                                      Grid.Column="1"
+                                      Margin="6,0,0,0"
+                                      VerticalAlignment="Center"
+                                      Content="{TemplateBinding Content}"
+                                      IsVisible="{TemplateBinding Content, Converter={x:Static ObjectConverters.IsNotNull}}" />
+                </Grid>
+            </ControlTemplate>
+        </Setter>
+    </Style>
+    <Style Selector="CheckBox:pointerover /template/ Border#Box">
+        <Setter Property="BorderBrush" Value="{DynamicResource RegForeground}" />
+    </Style>
+    <Style Selector="CheckBox:checked /template/ Border#Box">
+        <Setter Property="Background" Value="{DynamicResource CheckBoxCheckBackgroundFillChecked}" />
+        <Setter Property="BorderBrush" Value="{DynamicResource CheckBoxCheckBackgroundFillChecked}" />
+    </Style>
+    <Style Selector="CheckBox:checked:pointerover /template/ Border#Box">
+        <Setter Property="Background" Value="{DynamicResource CheckBoxCheckBackgroundFillCheckedPointerOver}" />
+        <Setter Property="BorderBrush" Value="{DynamicResource CheckBoxCheckBackgroundFillCheckedPointerOver}" />
+    </Style>
+    <Style Selector="CheckBox:checked /template/ Path#Tick">
+        <Setter Property="IsVisible" Value="True" />
     </Style>
 
-    <Style Selector="CheckBox /template/ Border#NormalRectangle">
-        <Setter Property="Width" Value="14" />
-        <Setter Property="Height" Value="14" />
-        <Setter Property="VerticalAlignment" Value="Center" />
-        <Setter Property="HorizontalAlignment" Value="Center" />
-    </Style>
-
-    <!-- TextBox: dark bg, no hover/focus state change -->
+    <!-- ============== Text boxes and drop-down lists ============== -->
     <Style Selector="TextBox">
         <Setter Property="MinHeight" Value="22" />
         <Setter Property="Padding" Value="4,2" />
@@ -98,24 +114,13 @@
         <Setter Property="CornerRadius" Value="0" />
         <Setter Property="FontSize" Value="12" />
     </Style>
-
-    <Style Selector="TextBox /template/ Border#PART_BorderElement">
-        <Setter Property="Background" Value="{DynamicResource RegInputBg}" />
-        <Setter Property="BorderBrush" Value="{DynamicResource RegBorder}" />
-        <Setter Property="BorderThickness" Value="1" />
-    </Style>
-
-    <Style Selector="TextBox:pointerover /template/ Border#PART_BorderElement">
+    <!-- The same colors under the pointer and with the focus, which Fluent changes; the border, which it makes
+         thicker with the focus, shows where one types. -->
+    <Style Selector="TextBox:pointerover /template/ Border#PART_BorderElement, TextBox:focus /template/ Border#PART_BorderElement">
         <Setter Property="Background" Value="{DynamicResource RegInputBg}" />
         <Setter Property="BorderBrush" Value="{DynamicResource RegBorder}" />
     </Style>
 
-    <Style Selector="TextBox:focus /template/ Border#PART_BorderElement">
-        <Setter Property="Background" Value="{DynamicResource RegInputBg}" />
-        <Setter Property="BorderBrush" Value="{DynamicResource RegBorder}" />
-    </Style>
-
-    <!-- ComboBox: dark, compact -->
     <Style Selector="ComboBox">
         <Setter Property="MinHeight" Value="22" />
         <Setter Property="Background" Value="{DynamicResource RegInputBg}" />
@@ -127,44 +132,36 @@
         <Setter Property="FontSize" Value="12" />
     </Style>
 
-    <!-- ListBox for the values grid (Name | Type | Data).
-         Compact rows, transparent background (the Border parent paints RegRootBackground),
-         row Foreground bound to ValueRowViewModel.Status via the StatusToBrush converter is
-         handled in the per-row TextBlocks of the DataTemplate (see FileColumnView.axaml). -->
+    <!-- ============== Lists: the values grids, the trees ==============
+         Their scroll bars always show, beside the rows: over them, they would hide the last one. -->
+    <Style Selector="ScrollViewer">
+        <Setter Property="AllowAutoHide" Value="False" />
+    </Style>
     <Style Selector="ListBox">
         <Setter Property="Background" Value="{DynamicResource RegRootBackground}" />
         <Setter Property="Foreground" Value="{DynamicResource RegForeground}" />
         <Setter Property="BorderThickness" Value="0" />
         <Setter Property="Padding" Value="0" />
+        <Setter Property="ScrollViewer.AllowAutoHide" Value="False" />
     </Style>
-
     <Style Selector="ListBoxItem">
         <Setter Property="Padding" Value="0" />
-        <Setter Property="Margin" Value="0" />
         <Setter Property="MinHeight" Value="22" />
         <Setter Property="FontSize" Value="12" />
         <Setter Property="HorizontalContentAlignment" Value="Stretch" />
         <Setter Property="Background" Value="Transparent" />
     </Style>
-
-    <Style Selector="ListBoxItem:selected /template/ ContentPresenter#PART_ContentPresenter">
-        <Setter Property="Background" Value="{DynamicResource RegSelectionBg}" />
-    </Style>
-
     <Style Selector="ListBoxItem:pointerover /template/ ContentPresenter#PART_ContentPresenter">
         <Setter Property="Background" Value="{DynamicResource RegButtonHover}" />
     </Style>
-
-    <Style Selector="ListBoxItem:selected:pointerover /template/ ContentPresenter#PART_ContentPresenter">
+    <Style Selector="ListBoxItem:selected /template/ ContentPresenter#PART_ContentPresenter, ListBoxItem:selected:pointerover /template/ ContentPresenter#PART_ContentPresenter">
         <Setter Property="Background" Value="{DynamicResource RegSelectionBg}" />
     </Style>
 
-    <!-- Tree lists (the key tree, the search results): compact rows, an arrow that turns when open. -->
+    <!-- The trees: lower rows, and an arrow that turns when a branch opens. -->
     <Style Selector="ListBox.tree">
         <Setter Property="Padding" Value="2" />
-        <Setter Property="ScrollViewer.AllowAutoHide" Value="False" />
         <Setter Property="ScrollViewer.HorizontalScrollBarVisibility" Value="Auto" />
-        <Setter Property="ScrollViewer.VerticalScrollBarVisibility" Value="Auto" />
     </Style>
     <Style Selector="ListBox.tree ListBoxItem">
         <Setter Property="MinHeight" Value="20" />
@@ -175,11 +172,8 @@
     <Style Selector="ToggleButton.expander">
         <Setter Property="Width" Value="16" />
         <Setter Property="Height" Value="16" />
-        <Setter Property="Padding" Value="0" />
-        <Setter Property="Background" Value="Transparent" />
         <Setter Property="Cursor" Value="Hand" />
         <Setter Property="Focusable" Value="False" />
-        <Setter Property="VerticalAlignment" Value="Center" />
         <Setter Property="HorizontalAlignment" Value="Center" />
         <Setter Property="Template">
             <ControlTemplate TargetType="ToggleButton">
@@ -192,7 +186,6 @@
                           StrokeJoin="Round"
                           HorizontalAlignment="Center"
                           VerticalAlignment="Center"
-                          RenderTransformOrigin="50%,50%"
                           RenderTransform="rotate(0deg)">
                         <Path.Transitions>
                             <Transitions>
@@ -211,87 +204,41 @@
         <Setter Property="Stroke" Value="{DynamicResource RegForeground}" />
     </Style>
 
-    <!-- TreeView: compact, dark, white default text -->
-    <Style Selector="TreeView">
-        <Setter Property="Background" Value="{DynamicResource RegRootBackground}" />
-        <Setter Property="Foreground" Value="{DynamicResource RegForeground}" />
-        <Setter Property="BorderThickness" Value="0" />
-        <Setter Property="Padding" Value="2" />
-        <Setter Property="ScrollViewer.AllowAutoHide" Value="False" />
-        <Setter Property="ScrollViewer.HorizontalScrollBarVisibility" Value="Auto" />
-        <Setter Property="ScrollViewer.VerticalScrollBarVisibility" Value="Auto" />
+    <!-- How a key or a value stands against the reference: the color of its row, bold for a change, a key
+         that is missing struck through. -->
+    <Style Selector=":is(Panel).diff.added > TextBlock">
+        <Setter Property="Foreground" Value="{DynamicResource RegDiffAdded}" />
+    </Style>
+    <Style Selector=":is(Panel).diff.missing > TextBlock">
+        <Setter Property="Foreground" Value="{DynamicResource RegDiffMissing}" />
+    </Style>
+    <Style Selector=":is(Panel).diff.different > TextBlock">
+        <Setter Property="Foreground" Value="{DynamicResource RegDiffDifferent}" />
+    </Style>
+    <Style Selector=":is(Panel).diff.changed > TextBlock">
+        <Setter Property="FontWeight" Value="Bold" />
+    </Style>
+    <Style Selector=":is(Panel).diff.missing > TextBlock.key">
+        <Setter Property="TextDecorations" Value="Strikethrough" />
     </Style>
 
-    <Style Selector="TreeViewItem">
-        <Setter Property="MinHeight" Value="20" />
-        <Setter Property="FontSize" Value="12" />
-        <Setter Property="Foreground" Value="{DynamicResource RegForeground}" />
-    </Style>
-
-    <Style Selector="TreeViewItem /template/ ContentPresenter#PART_HeaderPresenter">
-        <Setter Property="TextElement.Foreground" Value="{DynamicResource RegForeground}" />
-    </Style>
-
-    <Style Selector="TreeViewItem:selected /template/ Border#PART_LayoutRoot">
-        <Setter Property="Background" Value="{DynamicResource RegSelectionBg}" />
-    </Style>
-
-    <!-- ScrollBars always at full width AND docking (no overlay).
-         AllowAutoHide=False on ScrollViewer flips the Fluent template out of overlay mode:
-         the H-bar properly reduces the V-content area so the V-bar triggers in time. -->
-    <Style Selector="ScrollViewer">
-        <Setter Property="AllowAutoHide" Value="False" />
-    </Style>
-
-    <Style Selector="ScrollBar">
-        <Setter Property="AllowAutoHide" Value="False" />
-    </Style>
-
-    <Style Selector="ScrollBar /template/ Thumb">
-        <Setter Property="RenderTransform" Value="none" />
-    </Style>
-
-    <Style Selector="ScrollBar:vertical">
-        <Setter Property="Width" Value="14" />
-        <Setter Property="MinWidth" Value="14" />
-    </Style>
-
-    <Style Selector="ScrollBar:horizontal">
-        <Setter Property="Height" Value="14" />
-        <Setter Property="MinHeight" Value="14" />
-    </Style>
-
-    <!-- Background-fill ProgressBar used during the Compare operation (no rounded corners,
-         no padding, fills the entire host area, transparent track so the underlying panel
-         background shows through where progress hasn't reached yet). -->
+    <!-- ============== What moves ============== -->
+    <!-- The progress of a comparison: it fills the background of the file list. -->
     <Style Selector="ProgressBar.background-fill">
         <Setter Property="MinHeight" Value="0" />
         <Setter Property="MinWidth" Value="0" />
         <Setter Property="Background" Value="Transparent" />
         <Setter Property="Foreground" Value="{DynamicResource RegProgressFill}" />
-        <Setter Property="BorderThickness" Value="0" />
         <Setter Property="CornerRadius" Value="0" />
-        <Setter Property="Padding" Value="0" />
-        <Setter Property="HorizontalAlignment" Value="Stretch" />
         <Setter Property="VerticalAlignment" Value="Stretch" />
     </Style>
 
-    <Style Selector="ProgressBar.background-fill /template/ Border#PART_Indicator">
-        <Setter Property="CornerRadius" Value="0" />
-    </Style>
-
-    <Style Selector="ProgressBar.background-fill /template/ Border#PART_IndicatorContainer">
-        <Setter Property="CornerRadius" Value="0" />
-    </Style>
-
-    <!-- Vertical splitter inside a column -->
+    <!-- The grips: between the tree and the values of a column, between two columns -->
     <Style Selector="GridSplitter">
         <Setter Property="Background" Value="{DynamicResource RegBorder}" />
         <Setter Property="MinHeight" Value="0" />
         <Setter Property="MinWidth" Value="0" />
     </Style>
-
-    <!-- Right-edge column resize Thumb -->
     <Style Selector="Thumb.column-resize">
         <Setter Property="Background" Value="{DynamicResource RegBorder}" />
         <Setter Property="Cursor" Value="SizeWestEast" />
@@ -301,9 +248,7 @@
             </ControlTemplate>
         </Setter>
     </Style>
-
     <Style Selector="Thumb.column-resize:pointerover">
         <Setter Property="Background" Value="{DynamicResource RegButtonHover}" />
     </Style>
-
 </Styles>

@@ -1,7 +1,3 @@
-// In-memory representation of a parsed .reg file plus its filesystem metadata.
-
-using System.Collections.Generic;
-
 namespace RegCompare.Models;
 
 /// <summary>
@@ -17,7 +13,7 @@ public sealed class RegFile
     public required string FileName { get; init; }
 
     /// <summary>Last write time of the file at load time.</summary>
-    public required System.DateTime Modified { get; init; }
+    public required DateTime Modified { get; init; }
 
     /// <summary>File size in bytes at load time.</summary>
     public required long SizeBytes { get; init; }
@@ -37,23 +33,23 @@ public sealed class RegFile
     public bool IsRegedit4 { get; init; }
 
     /// <summary>
-    /// More of the file's lines end with \n alone than with \r\n (its line endings were converted, by git or
-    /// an editor; the line breaks inside strings are data, not counted). reg.exe
-    /// writes each line break of a string's data as \r\n: in such a file the conversion gave the data
-    /// back as it is, where a file ending its lines with \r\n holds each \n of the data as \r\n.
+    /// More of the file's lines end with \n alone than with \r\n: git or an editor converted them (the line
+    /// breaks inside strings are data, not counted). reg.exe writes each line break of a string's data as
+    /// \r\n: in such a file the conversion gave the data back as it is, where a file ending its lines with
+    /// \r\n holds each \n of the data as \r\n.
     /// </summary>
     public bool LfLines { get; init; }
 
-    /// <summary>Human-friendly file size (B / KB / MB).</summary>
-    public string DisplaySize
+    private int? _valueCount;
+
+    /// <summary>How many values the file has, all its keys together.</summary>
+    public int ValueCount => _valueCount ??= Data.Values.Sum(static values => values.Count);
+
+    /// <summary>The size in B, KB or MB, with a decimal point like every number of the window.</summary>
+    public string DisplaySize => SizeBytes switch
     {
-        get
-        {
-            const long Kb = 1024;
-            const long Mb = Kb * 1024;
-            if (SizeBytes < Kb) return $"{SizeBytes} B";
-            if (SizeBytes < Mb) return $"{SizeBytes / (double)Kb:0.##} KB";
-            return $"{SizeBytes / (double)Mb:0.##} MB";
-        }
-    }
+        < 1024 => FormattableString.Invariant($"{SizeBytes} B"),
+        < 1024 * 1024 => FormattableString.Invariant($"{SizeBytes / 1024d:0.##} KB"),
+        _ => FormattableString.Invariant($"{SizeBytes / (1024d * 1024d):0.##} MB"),
+    };
 }

@@ -1,7 +1,3 @@
-// Keeps the selected row of a tree list (a ListBox over TreeRows) and the column's selected node in step.
-
-using System;
-using System.Collections;
 using System.Collections.Specialized;
 using System.ComponentModel;
 using Avalonia.Controls;
@@ -15,55 +11,62 @@ using RegCompare.ViewModels;
 namespace RegCompare.Views;
 
 /// <summary>
-/// The column's view model owns the selected node; the list only shows it. A row the user picks (click,
-/// arrow keys) becomes the selected node; a node selected by the view model is selected in the list when
-/// its row is shown, and stays selected (hidden) while a collapsed parent hides its row, as in a tree.
-/// Right / Left open and close a node (or go to its first child / its parent), a double-click toggles it.
+/// The column owns the selected node; the list only shows it. A row the user picks (a click, the arrow keys)
+/// becomes the selected node; a node selected elsewhere is selected in the list once its row shows, and
+/// stays selected, hidden, while a closed branch hides it. Right and Left open and close a node, or go to its
+/// first child or its parent; a double-click opens or closes it.
 /// </summary>
-internal sealed class TreeListSelection<T> where T : class, ITreeRow<T>
+internal sealed class TreeListSelection<T> where T : TreeNodeViewModel<T>
 {
     private readonly ListBox _list;
-    private readonly string _propertyName;
-    private readonly Func<object?, T?> _get;
-    private readonly Action<object, T> _set;
-    private object? _vm;
-    private INotifyCollectionChanged? _rows;
+    private TreeColumnViewModel<T>? _column;
     private bool _syncing;
     private bool _syncPosted;
 
-    public TreeListSelection(ListBox list, string propertyName, Func<object?, T?> get, Action<object, T> set)
+    private TreeListSelection(ListBox list)
     {
         _list = list;
-        _propertyName = propertyName;
-        _get = get;
-        _set = set;
         list.SelectionChanged += OnSelectionChanged;
         // Before the list: its own key handling takes Right and Left.
         list.AddHandler(InputElement.KeyDownEvent, OnKeyDown, RoutingStrategies.Tunnel);
+        PageKeys.Attach(list);
         list.DoubleTapped += OnDoubleTapped;
     }
 
-    /// <summary>Follow the view model given as the view's DataContext (null to let go of the last one).</summary>
-    public void Attach(object? vm, INotifyCollectionChanged? rows)
+    /// <summary>Tie a list to the column a view shows, for as long as it shows it.</summary>
+    public static void Attach(Control view, ListBox list)
     {
-        if (_vm is INotifyPropertyChanged oldVm) oldVm.PropertyChanged -= OnVmPropertyChanged;
-        if (_rows is not null) _rows.CollectionChanged -= OnRowsChanged;
-        _vm = vm;
-        _rows = rows;
-        if (_vm is INotifyPropertyChanged newVm) newVm.PropertyChanged += OnVmPropertyChanged;
-        if (_rows is not null) _rows.CollectionChanged += OnRowsChanged;
+        var selection = new TreeListSelection<T>(list);
+        view.DataContextChanged += (_, _) => { if (view.IsAttachedToVisualTree()) selection.Follow(view.DataContext as TreeColumnViewModel<T>); };
+        view.AttachedToVisualTree += (_, _) => selection.Follow(view.DataContext as TreeColumnViewModel<T>);
+        view.DetachedFromVisualTree += (_, _) => selection.Follow(null);
+    }
+
+    private void Follow(TreeColumnViewModel<T>? column)
+    {
+        if (_column is not null)
+        {
+            _column.PropertyChanged -= OnColumnChanged;
+            _column.Rows.CollectionChanged -= OnRowsChanged;
+        }
+        _column = column;
+        if (_column is not null)
+        {
+            _column.PropertyChanged += OnColumnChanged;
+            _column.Rows.CollectionChanged += OnRowsChanged;
+        }
         Sync();
     }
 
-    private void OnVmPropertyChanged(object? sender, PropertyChangedEventArgs e)
+    private void OnColumnChanged(object? sender, PropertyChangedEventArgs e)
     {
-        if (e.PropertyName == _propertyName) Sync();
+        if (e.PropertyName == nameof(TreeColumnViewModel<>.SelectedNode)) Sync();
     }
 
-    // Rows shown or hidden: the selected node may have come back into view. After the list has taken
-    // the change in.
+    // Rows shown or hidden: the selected node may have come back into view.
     private void OnRowsChanged(object? sender, NotifyCollectionChangedEventArgs e) => PostSync();
 
+    /// <summary>Select again once the list has taken a change in.</summary>
     private void PostSync()
     {
         if (_syncPosted) return;
@@ -75,74 +78,69 @@ internal sealed class TreeListSelection<T> where T : class, ITreeRow<T>
         }, DispatcherPriority.Background);
     }
 
-    /// <summary>Select the view model's node in the list, or nothing when its row is hidden.</summary>
+    /// <summary>Whether the row of a node shows.</summary>
+    private static bool Shows(T node)
+    {
+        for (var above = node.Parent; above is not null; above = above.Parent)
+        {
+            if (!above.IsExpanded) return false;
+        }
+        return true;
+    }
+
+    /// <summary>Select the column's node in the list, or nothing when its row is hidden.</summary>
     private void Sync()
     {
-        var node = _get(_vm);
-        var shown = node is not null && _list.ItemsSource is IList rows && rows.Contains(node) ? node : null;
-        if (ReferenceEquals(_list.SelectedItem, shown)) return;
+        var node = _column?.SelectedNode is { } selected && Shows(selected) ? selected : null;
+        if (ReferenceEquals(_list.SelectedItem, node)) return;
         _syncing = true;
-        try { _list.SelectedItem = shown; }
+        try { _list.SelectedItem = node; }
         finally { _syncing = false; }
     }
 
     private void OnSelectionChanged(object? sender, SelectionChangedEventArgs e)
     {
-        if (_syncing || _vm is null) return;
-        if (e.AddedItems.Count > 0 && e.AddedItems[0] is T node)
-        {
-            _set(_vm, node);
-            return;
-        }
-        // Rows removed under a collapsed parent clear the list's selection, not the column's; a
-        // Ctrl+click on the selected row neither: it is selected again, as in a tree.
-        if (_list.SelectedItem is null) PostSync();
+        if (_syncing || _column is null) return;
+        if (e.AddedItems is [T node, ..]) _column.SelectedNode = node;
+        // Rows hidden with a closed branch clear the list's selection, not the column's; so does a Ctrl+click
+        // on the selected row: it is selected again, as in a tree.
+        else if (_list.SelectedItem is null) PostSync();
     }
 
     private void OnKeyDown(object? sender, KeyEventArgs e)
     {
-        if (_vm is null || _get(_vm) is not { } node || e.KeyModifiers != KeyModifiers.None) return;
-        if (e.Key is Key.Left or Key.Right && _list.ItemsSource is IList rows && !rows.Contains(node))
+        if (_column?.SelectedNode is not { } node || e.KeyModifiers != KeyModifiers.None || e.Key is not (Key.Left or Key.Right)) return;
+        if (!Shows(node))
         {
-            // The selected node is hidden under a closed branch: the arrows go to that branch first,
-            // rather than act on rows nobody sees.
-            for (var up = node.Parent; up is not null; up = up.Parent)
-            {
-                if (!rows.Contains(up)) continue;
-                MoveTo(up);
-                break;
-            }
-            e.Handled = true;
-            return;
+            // Hidden: the arrows first go to the closed branch, rather than act on a row nobody sees.
+            while (!Shows(node)) node = node.Parent!;
+            MoveTo(node);
         }
-        switch (e.Key)
+        else if (e.Key == Key.Right)
         {
-            case Key.Right when node.Children.Count > 0:
-                if (!node.IsExpanded) node.IsExpanded = true;
-                else MoveTo(node.Children[0]);
-                e.Handled = true;
-                break;
-            case Key.Left:
-                if (node.IsExpanded && node.Children.Count > 0) node.IsExpanded = false;
-                else if (node.Parent is { } parent) MoveTo(parent);
-                e.Handled = true;
-                break;
+            if (!node.HasChildren) return;
+            if (node.IsExpanded) MoveTo(node.Children[0]);
+            else node.IsExpanded = true;
         }
+        else if (node is { IsExpanded: true, HasChildren: true }) node.IsExpanded = false;
+        else if (node.Parent is { } parent) MoveTo(parent);
+        e.Handled = true;
     }
 
-    /// <summary>Select <paramref name="node"/>, show its row and give it the focus (Up / Down go on from there).</summary>
+    /// <summary>Select a node, show its row and give it the focus: Up and Down go on from there.</summary>
     private void MoveTo(T node)
     {
-        _set(_vm!, node);
+        _column!.SelectedNode = node;
         _list.ScrollIntoView(node);
-        _list.ContainerFromItem(node)?.Focus(NavigationMethod.Directional);
+        _list.ContainerFromItem(node)?.Focus();
     }
 
-    // A double-click on a row opens or closes it (one on its arrow already toggled it).
-    private void OnDoubleTapped(object? sender, TappedEventArgs e)
+    // On the arrow of a row, the first click has already opened or closed it.
+    private static void OnDoubleTapped(object? sender, TappedEventArgs e)
     {
-        if (e.Source is not Avalonia.Visual source || source.FindAncestorOfType<ToggleButton>(includeSelf: true) is not null) return;
-        if (source.FindAncestorOfType<ListBoxItem>(includeSelf: true)?.DataContext is T { Children.Count: > 0 } node)
+        if (e.Source is Avalonia.Visual source
+            && source.FindAncestorOfType<ToggleButton>(includeSelf: true) is null
+            && source.FindAncestorOfType<ListBoxItem>(includeSelf: true)?.DataContext is T { HasChildren: true } node)
             node.IsExpanded = !node.IsExpanded;
     }
 }

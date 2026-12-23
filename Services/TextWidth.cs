@@ -1,17 +1,11 @@
-// Width of a text as the values grids draw it.
-
-using System;
-using System.Collections.Generic;
 using System.Globalization;
-using Avalonia;
-using Avalonia.Controls;
 using Avalonia.Media;
 
 namespace RegCompare.Services;
 
 /// <summary>
-/// The width a text takes in the values grids (the theme's font, Inter, at 12 px), in bold: changed
-/// rows are bold, and must fit too. A text on several lines measures its widest line. UI thread only.
+/// The width a text takes in the values grids and the trees (Inter, at 12 px), in bold: changed rows are, and
+/// must fit too. Of a text on several lines, the widest one counts. UI thread only.
 /// </summary>
 public static class TextWidth
 {
@@ -20,36 +14,16 @@ public static class TextWidth
     /// <summary>How many texts, the widest by estimate, <see cref="Widest"/> measures exactly.</summary>
     private const int Candidates = 16;
 
-    /// <summary>The grids' font, in bold, found the first time a text is measured.</summary>
-    private static Typeface? _bold;
+    /// <summary>The advance of each character met so far, in pages of 256; 0 when not measured yet.</summary>
+    private static readonly double[]?[] Advances = new double[256][];
 
-    /// <summary>The advance of each character met so far, measured once.</summary>
-    private static readonly Dictionary<char, double> Advances = [];
+    /// <summary>The font of the Fluent theme (its <c>ContentControlThemeFontFamily</c>), for what Inter lacks too.</summary>
+    private static readonly Typeface Bold = new("fonts:Inter#Inter, $Default", FontStyle.Normal, FontWeight.Bold);
 
-    private static Typeface Bold => _bold ??= new Typeface(GridFont(), FontStyle.Normal, FontWeight.Bold);
-
-    /// <summary>
-    /// The font the grids draw with: the theme's <c>ContentControlThemeFontFamily</c> (the Fluent
-    /// theme's Inter, the system font as fallback), not <see cref="FontFamily.Default"/> (Segoe UI).
-    /// </summary>
-    private static FontFamily GridFont()
-    {
-        var app = Application.Current;
-        if (app is not null
-            && app.TryGetResource("ContentControlThemeFontFamily", app.ActualThemeVariant, out var value)
-            && value is FontFamily family)
-        {
-            return family;
-        }
-        return new FontFamily("fonts:Inter#Inter, $Default");
-    }
+    private static FormattedText Shape(string text) => new(text, CultureInfo.InvariantCulture, FlowDirection.LeftToRight, Bold, FontSize, null);
 
     /// <summary>The exact width of <paramref name="text"/>.</summary>
-    public static double Measure(string? text)
-    {
-        if (string.IsNullOrEmpty(text)) return 0;
-        return new FormattedText(text, CultureInfo.InvariantCulture, FlowDirection.LeftToRight, Bold, FontSize, null).Width;
-    }
+    public static double Measure(string text) => text.Length == 0 ? 0 : Shape(text).Width;
 
     /// <summary>
     /// The width of the widest of <paramref name="texts"/>. Shaping thousands of texts takes a while,
@@ -74,6 +48,7 @@ public static class TextWidth
     /// <summary>The sum of the characters' advances of the longest line (kerning aside).</summary>
     public static double Estimate(string text)
     {
+        var advances = Advances;
         double line = 0, max = 0;
         foreach (var c in text)
         {
@@ -83,11 +58,10 @@ public static class TextWidth
                 line = 0;
                 continue;
             }
-            if (!Advances.TryGetValue(c, out var advance))
-            {
-                advance = Measure(c.ToString());
-                Advances[c] = advance;
-            }
+            ref var advance = ref (advances[c >> 8] ??= new double[256])[c & 0xFF];
+            // With the white space at its end, or a space would have no width; and never 0, for a character that
+            // has none not to be measured again.
+            if (advance == 0) advance = Math.Max(double.Epsilon, Shape(c.ToString()).WidthIncludingTrailingWhitespace);
             line += advance;
         }
         return Math.Max(max, line);
